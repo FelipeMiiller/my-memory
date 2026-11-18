@@ -179,41 +179,6 @@ mem note append --heading "## Sessões e Cookies" --if-match 1 concepts/auth.md 
 
 ---
 
-## 🌐 Visualizador Interativo de Grafo (`graph.html`)
-
-O My-Memory gera um **visualizador interativo de grafo em HTML/SVG standalone** (Zero-CDN, sem internet ou dependências de bibliotecas externas). Ele transforma todas as conexões de notas Markdown, `[[wikilinks]]`, tags `#` e decisões arquiteturais em uma teia visual navegável em tempo real no seu navegador:
-
-<p align="center">
-  <img src="docs/assets/graphview.png" alt="Visualizador Interativo de Grafo do My-Memory (graph.html)" width="850">
-</p>
-
-### 🔍 O que a visualização revela:
-- **Autoridade e Centralidade Estrutural (PageRank & God Nodes)**: O tamanho dos círculos é proporcional à autoridade estrutural calculada via **PageRank Ponderado** (ADR-014). Hubs centrais como `Wikilinks`, `ARCHITECTURE`, `AGENTS`, `COMO_USAR` e `CLI_GUIDE` emergem naturalmente como referências estruturais do repositório.
-- **Clusters e Comunidades Semânticas (LPA)**: As cores dos nós refletem agrupamentos conceituais gerados pelo **Label Propagation Algorithm (LPA)** ponderado com cálculo de **Modularidade Newman-Girvan** (ADR-022), revelando subsistemas e domínios de conhecimento interligados.
-- **Arestas Semânticas & Relações**: Linhas direcionadas demonstram fluxos de dependência e referências cruzadas (`links_to`, `tagged_as`, dependências técnicas).
-- **Detecção Visual de Órfãos & Dead Links**: Nós periféricos (em tons avermelhados/magenta desconectados) representam notas isoladas ou referências quebradas, funcionando como uma auditoria visual complementar ao `mem doctor` (ADR-013).
-- **Inspeção Cirúrgica em 3 Colunas (Triptych Node Inspector - ADR-024)**: Ao clicar em qualquer nó no gráfico interativo, abre-se um modal retrátil com visão cirúrgica completa:
-  1. *Coluna 1 (Inbound)*: Notas e dependentes chamadores classificados por risco e PageRank.
-  2. *Coluna 2 (Centro)*: Metadados canônicos, score de *Blast Radius* e preview de conteúdo seguro.
-  3. *Coluna 3 (Outbound)*: Referências de saída com verificação ativa de integridade e atalho para abrir diretamente no Obsidian (`obsidian://open?file=...`).
-
-### 🕹️ Como Gerar e Abrir:
-```bash
-# 1. Gerar com motor clássico (HTML/SVG inline) e abrir automaticamente no navegador padrão
-./bin/mem.exe graph view --open
-
-# 2. Gerar com motor vis-network 10.1.2 vendorizado (ForceAtlas2 dinâmico, offline e deep links — ADR-058)
-./bin/mem.exe graph view --engine vis --open
-
-# 3. Exportar para um arquivo HTML específico
-./bin/mem.exe export --html graph.html
-
-# 4. Via ferramenta MCP para Agentes de IA
-# A tool memory_visualize_graph compila e salva o grafo instantaneamente.
-```
-
----
-
 ## 🖥️ Painel de Métricas da Memória (`viewer/`)
 
 O mesmo binário que serve o MCP também serve um **painel web local**. Não é um

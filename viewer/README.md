@@ -49,6 +49,13 @@ O viewer do **My-Memory** é uma SPA estática projetada com foco em performance
 | **`/code`** | [`src/routes/code.tsx`](src/routes/code.tsx) | **Code Graph ([ADR-061](../docs/adr/061-dois-conceitos-de-memoria-vault-central-e-code-graph.md))**: Superfície de exploração da AST de código, listando símbolos, assinaturas, call-sites e relações estruturais (`calls`, `imports`, `inherits`). |
 | **`/drift`** | [`src/routes/drift.tsx`](src/routes/drift.tsx) | **Drift & Impacto**: Detecção de desvios semânticos/estruturais entre código e documentação, cálculo de blast radius e busca de caminhos (pathfinding). |
 
+### 🕸️ Visualização do Grafo no Frontend (`/graph`)
+
+A rota [`/graph`](src/routes/graph.tsx) centraliza toda a exploração do grafo de conhecimento:
+* **Métricas Estruturais & Hubs**: Identificação de God Nodes e líderes por grau e **PageRank Ponderado** ([ADR-014](../docs/adr/014-centralidade-de-grafo-e-pagerank-ponderado.md)).
+* **Comunidades & Modularidade**: Agrupamento temático via **Label Propagation Algorithm (LPA)** com cálculo de modularidade $Q$ ([ADR-022](../docs/adr/022-deteccao-de-comunidades-e-clusters-tematicos.md)) e análise de conexões latentes.
+* **Visualizador Interativo Integrado**: O botão *"Abrir grafo interativo"* invoca a tool `memory_visualize_graph` e abre diretamente o artefato visual em nova aba (`http://<host>:<porta>/graph/<arquivo>.html`), renderizado com física ForceAtlas2 vendorizada offline ([ADR-058](../docs/adr/058-renderizador-vis-network-vendorizado-sem-build-step.md), [ADR-059](../docs/adr/059-spa-react-vite-em-viewer-servida-pelo-mcp.md)).
+
 ---
 
 ## 🚀 Como Executar
