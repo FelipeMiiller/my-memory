@@ -899,8 +899,8 @@ func printHelp() {
 
 	fmt.Println("  mem insights [--limit 10] [--min-similarity 0.70] [--db <arq>] [--postgres <url>] [--repo <slug>]")
 	fmt.Println("      Descobre conexões conceituais inesperadas (Surprising Connections) sem links diretos no grafo")
-	fmt.Println("  mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.html>] [--open] [--db <arq>] [--postgres <url>] [--repo <slug>]")
-	fmt.Println("      Visualizador interativo de grafo em HTML/SVG standalone com física de forças, busca e PageRank")
+	fmt.Println("  mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.html>] [--engine <default|vis>] [--open] [--db <arq>] [--postgres <url>] [--repo <slug>]")
+	fmt.Println("      Visualizador interativo de grafo em HTML/SVG standalone com física de forças, busca e PageRank (--engine: 'default' ou 'vis')")
 	fmt.Println("  mem export [--canvas <nota>] [--html <saida.html>] [--depth 1] [--out <arquivo>] [--db <arq>] [--postgres <url>] [--repo <slug>]")
 	fmt.Println("      Exporta o grafo para JSON Canvas 1.0 (.canvas) do Obsidian ou visualizador HTML standalone interativo")
 	fmt.Println("  mem bench")

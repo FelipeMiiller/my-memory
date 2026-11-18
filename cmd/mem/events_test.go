@@ -115,6 +115,7 @@ func runMem(t *testing.T, rootDir string, args ...string) (string, string, int) 
 	bin := memBinary(t)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = rootDir
+	cmd.Env = cleanSubprocessEnv()
 	var out, errOut strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
@@ -336,4 +337,23 @@ func splitNonEmpty(s string) []string {
 		}
 	}
 	return out
+}
+
+// TestCLI_EventsSubprocess_IsolatedFromParentPostgresEnv garante que o subprocesso
+// gerado por runMem não herda variáveis de ambiente de storage do processo pai
+// (ISSUE-025). Mesmo com MY_MEMORY_PG_URL apontando para um Postgres inválido,
+// o subcomando events opera sobre o SQLite local do rootDir sem abortar.
+func TestCLI_EventsSubprocess_IsolatedFromParentPostgresEnv(t *testing.T) {
+	t.Setenv("MY_MEMORY_PG_URL", "postgres://invalid:pass@127.0.0.1:5432/bogus_db?sslmode=disable")
+	t.Setenv("DATABASE_URL", "postgres://invalid:pass@127.0.0.1:5432/bogus_db?sslmode=disable")
+
+	rootDir, _ := seedEventLog(t, 2, "memory.committed")
+	stdout, stderr, exit := runMem(t, rootDir, "events", "tail", "--limit", "2")
+	if exit != 0 {
+		t.Fatalf("exit=%d (esperado 0; subprocesso vazou para Postgres): stderr=%s stdout=%s", exit, stderr, stdout)
+	}
+	lines := splitNonEmpty(stdout)
+	if len(lines) != 2 {
+		t.Fatalf("retornou %d linhas; esperado 2 (stdout=%q)", len(lines), stdout)
+	}
 }

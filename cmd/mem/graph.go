@@ -49,6 +49,7 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	graphCmd := flag.NewFlagSet("graph", flag.ExitOnError)
 	rootNode := graphCmd.String("root", "", "Nota raiz para isolar um subgrafo local (se omitido, exporta o grafo completo)")
 	depth := graphCmd.Int("depth", 2, "Profundidade máxima de travessia para subgrafos focados (padrão: 2)")
+	engine := graphCmd.String("engine", "default", "Motor de renderização do grafo: 'default' ou 'vis' (ADR-058)")
 	outFile := graphCmd.String("out", "", "Caminho do arquivo HTML de saída (padrão: graph.html)")
 	open := graphCmd.Bool("open", action == "view", "Abre automaticamente o arquivo gerado no navegador padrão")
 	dbPath := graphCmd.String("db", "", "Caminho do arquivo de banco SQLite")
@@ -58,6 +59,11 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 
 	if err := graphCmd.Parse(flagArgs); err != nil {
 		return err
+	}
+
+	engineVal := strings.ToLower(strings.TrimSpace(*engine))
+	if engineVal != "default" && engineVal != "vis" {
+		return fmt.Errorf("engine inválido %q: use \"default\" ou \"vis\"", *engine)
 	}
 
 	cfg := resolveConfig()
@@ -108,8 +114,14 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		}
 	}
 
-	if err := graphview.ExportHTML(gv, outputPath); err != nil {
-		return fmt.Errorf("falha ao salvar arquivo HTML do grafo: %w", err)
+	if engineVal == "vis" {
+		if err := graphview.ExportVis(gv, outputPath); err != nil {
+			return fmt.Errorf("falha ao salvar arquivo HTML do grafo (vis-network): %w", err)
+		}
+	} else {
+		if err := graphview.ExportHTML(gv, outputPath); err != nil {
+			return fmt.Errorf("falha ao salvar arquivo HTML do grafo: %w", err)
+		}
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Renderizador vis-network vendorizado (`mem graph view --engine vis`) (ADR-058 / ISSUE-020)**:
+  asset standalone UMD `vis-network.min.js` (10.1.2, 652 kB) embutido no binário via `go:embed`
+  com licença dupla Apache-2.0 / MIT e registro de proveniência com hash SHA-256 verificado por teste.
+  `mem graph view --engine vis` exporta o HTML offline e o asset lado a lado, com física ForceAtlas2
+  (<30 nós desativada, >=30 ativada), estatísticas estruturais e suporte a deep links do Obsidian.
 - **`scripts/verify_vault_notes.py` (ADR-064)**: o verificador da regra *"todo
   conceito linkado no cofre central tem nota"*. Confere, nas 13 notas de
   conceito do cofre: nome do arquivo igual ao texto do wikilink, `title`

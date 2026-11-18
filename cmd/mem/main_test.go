@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/FelipeMiiller/my-memory/internal/config"
@@ -17,6 +18,29 @@ var envStorageVars = []string{
 	"MY_MEMORY_PG_PASSWORD",
 	"POSTGRES_URL",
 	"DATABASE_URL",
+}
+
+// cleanSubprocessEnv devolve uma cópia de os.Environ() sem nenhuma variável de
+// conexão com Postgres ou storage externo, garantindo também que o subprocesso
+// nunca descubra um `.memory/.env` da árvore (ISSUE-016 / ISSUE-025).
+func cleanSubprocessEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		upper := strings.ToUpper(kv)
+		skip := false
+		for _, v := range envStorageVars {
+			if strings.HasPrefix(upper, v+"=") {
+				skip = true
+				break
+			}
+		}
+		if skip || strings.HasPrefix(upper, "MY_MEMORY_PG_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, config.SkipDotEnvEnv+"=1")
+	return env
 }
 
 // TestMain isola o storage global de TODO o pacote de testes.

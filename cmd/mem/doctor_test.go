@@ -96,6 +96,7 @@ func runMemDoctor(t *testing.T, rootDir string, args ...string) (string, string,
 
 	cmd := exec.Command(path, args...)
 	cmd.Dir = rootDir
+	cmd.Env = cleanSubprocessEnv()
 	var out, errOut strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut

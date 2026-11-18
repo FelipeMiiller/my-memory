@@ -58,7 +58,7 @@ Este diretório contém os Registros de Decisão de Arquitetura (**ADRs**) do pr
 | **[ADR-055](055-semantica-de-tag-consultavel-sem-nos-mortos.md)** | Semântica de tag consultável sem nós mortos (adenda da ADR-041) | Implementado | spec `fix-doctor-tag-edges` (PASS) + spec `obsidian-tag-parity` (PASS) | 2026-10-18 | `graph`, `tags`, `adr-041`, `semantics`, `document_tags` |
 | **[ADR-056](056-persistencia-de-propriedades-de-frontmatter.md)** | Persistência de propriedades de frontmatter em tabela consultável | Implementado | spec `obsidian-parity-foundation` (PASS) | 2026-10-18 | `schema`, `frontmatter`, `properties`, `obsidian` |
 | **[ADR-057](057-mtime-e-metadados-de-arquivo-no-indice.md)** | mtime e metadados de arquivo no índice | Implementado | spec `obsidian-parity-foundation` (PASS) | 2026-10-18 | `schema`, `metadata`, `staleness`, `obsidian` |
-| **[ADR-058](058-renderizador-vis-network-vendorizado-sem-build-step.md)** | Renderizador vis-network vendorizado, sem build step e sem CDN | **Nao implementado** | ISSUE-020: o asset e o `go:embed` nao existem | 2026-10-19 | `graphview`, `vis-network`, `vendorizado`, `go-embed`, `offline` |
+| **[ADR-058](058-renderizador-vis-network-vendorizado-sem-build-step.md)** | Renderizador vis-network vendorizado, sem build step e sem CDN | Implementado | spec `graph-view-vis-engine` (PASS, 10.1.2 UMD vendorizado) | 2026-10-19 | `graphview`, `vis-network`, `vendorizado`, `go-embed`, `offline` |
 | **[ADR-059](059-spa-react-vite-em-viewer-servida-pelo-mcp.md)** | SPA React/Vite em `viewer/`, compilada para estático e servida pelo MCP | Implementado | spec `viewer-dashboard` (PASS) | 2026-10-19 | `viewer`, `react`, `vite`, `mcp`, `http`, `build-estatico`, `seguranca` |
 | **[ADR-060](060-stack-do-frontend-da-viewer-e-fallback-spa.md)** | Stack do frontend da viewer (TanStack) e a rota de fallback SPA | Implementado | spec `viewer-dashboard` (PASS) | 2026-10-19 | `viewer`, `react`, `tanstack`, `router`, `query`, `zustand`, `zod`, `markdown`, `wikilinks`, `spa` |
 | **[ADR-061](061-dois-conceitos-de-memoria-vault-central-e-code-graph.md)** | Dois conceitos de memória — Vault Central (aprendizagem) e Vault de Repositório (code graph) | Implementado | spec `code-graph-real` (PASS) | 2026-10-23 | `code-graph`, `central-vault`, `obsidian`, `graphify`, `provenance`, `federation`, `cgo`, `adr-047` |
@@ -394,3 +394,15 @@ representa mais o estado vigente do projeto.
 > O `data-central.json` fixo do ADR-038 e o `resources/chatLanguageModels.default.json`
 > foram removidos junto com o viewer. A visualização de grafo
 > disponível hoje é a do CLI (`mem graph view`, ADR-020), que segue **Aceita**.
+
+---
+
+## 📝 Errata Textual e Imutabilidade das ADRs
+
+Conforme a convenção do repositório de que **ADRs são registros históricos imutáveis** (ISSUE-024), caracteres espúrios ou lapsos textuais ocorridos durante a redação das ADRs aprovadas são registrados formalmente nesta seção de errata, preservando a integridade original dos documentos:
+
+| ADR | Linha | Texto no arquivo | Leitura correta pretendida | Observação |
+|---|---|---|---|---|
+| **[ADR-036](036-backlog-pos-release-v1.3.0-e-roadmap-v1.4.0.md)** | 233 | `por未来的 leitor` | `por futuros leitores` | Caractere CJK espúrio de digitação / encoding |
+| **[ADR-047](047-code-ast-tree-sitter-multi-linguagem.md)** | 172 | `` `code_edges`参加的 na CTE `` | `` `code_edges` participa na CTE `` | Caractere CJK espúrio de digitação / encoding |
+

@@ -659,29 +659,18 @@ Spec: `.specs/features/doctor-empty-vault-score/` (`spec.md`, `tasks.md`, `valid
 ## ISSUE-020 — ADR-058 (vis-network vendorizado) está Accepted, mas o asset e o `go:embed` não existem
 
 - **Severidade:** 🟠 high
-- **Status:** 🔵 open
+- **Status:** 🟢 **resolved** (implementado em `internal/graphview/` e `cmd/mem/` conforme a ADR-058 e verificado em 2026-11-18)
 - **Achado em:** sessão 2026-10-19 — auditoria da rodada da viewer (ADR-059/ADR-060), ao verificar o estado real do motor de grafo antes de planejar a etapa seguinte
 - **Relacionada:** ADR-058 (`docs/adr/058-renderizador-vis-network-vendorizado-sem-build-step.md`) · feature `graph-view-vis-engine`
 
 **O que a ADR-058 decide.** Renderizar o grafo com **vis-network 10.1.2 vendorizado**, sem build step e sem CDN: o asset `internal/graphview/assets/vis-network.min.js` (652 kB, UMD standalone) embutido com `go:embed`, e `mem graph view --engine vis --out g.html` emitindo **dois arquivos** lado a lado (`g.html` + `vis-network.min.js`), extraídos dos bytes embutidos.
 
-**O que existe hoje.** Nenhum item da decisão foi implementado:
-
-| Item | ADR-058 exige | Estado real |
-|---|---|---|
-| `internal/graphview/assets/vis-network.min.js` | presente (652 kB, v10.1.2) | **ausente** — `internal/graphview/` tem só 8 arquivos, todos `.go` |
-| `go:embed` do asset | embutido no binário | **0 ocorrências** em `internal/graphview/` |
-| `LICENSE-vis-network.txt` | ao lado do asset | **ausente** |
-| `mem graph view --engine vis` | flag que escolhe o motor | **não existe** — `cmd/mem/` não tem flag `--engine` de grafo |
-| Renderizador ativo | vis-network | template HTML autocontido com JS inline (`internal/graphview/template.go:11`, `htmlPageTemplate`) — o motor legado das ADR-020/ADR-024 |
-
-**Por que isso é um defeito, e não só trabalho faltando.** O índice de ADRs (`docs/adr/README.md:61`) registra a ADR-058 como **Accepted**, que no vocabulário do repositório significa decisão em vigor. Quem procurar o motor vis-network no código não encontra, e a ADR-058 sugere que a restrição "sem CDN e sem build step" já está satisfeita no grafo servido pelo MCP — onde, na verdade, ainda é o HTML legado. A feature `graph-view-vis-engine` parou na fase **Specify**: tem `spec.md` e `design.md`, mas **nenhum `tasks.md`**, ou seja, nunca passou pela fase Tasks nem foi executada.
-
-**Impacto.** Nenhum em runtime — o renderizador legado continua funcionando e o gate segue verde. Alto em **rastreabilidade**: o repositório afirma uma decisão que não foi implementada, e a feature correspondente não tem plano de execução.
-
-**Decisão pendente (produto, não documentação).** O escopo do `tasks.md` de `graph-view-vis-engine` é decisão do operador: (a) executar a feature como especificada — vendorizar os 652 kB, embutir, expor `--engine vis`; (b) rebaixar a ADR-058 para "Accepted, não implementada" e manter o motor legado como único; (c) superseder a ADR-058 se o motor vis-network for superado pela viewer React/Vite da ADR-059, que já desenha o grafo no navegador.
-
-**Reprodução:** `grep -r "go:embed" internal/graphview/` → 0 ocorrências; `internal/graphview/` → 8 arquivos `.go`, nenhum subdiretório.
+**Resolução (2026-11-18):**
+1. **Asset Vendorizado**: `internal/graphview/assets/vis-network.min.js` (652 kB, versão 10.1.2 UMD standalone) adicionado ao repositório junto de `LICENSE-vis-network.txt` (Apache-2.0 / MIT) e `PROVENANCE.md` com hash SHA-256 verificado (`fc674cfa6cceb27a3b40ff4ea75c204a2d8570fb39b9a627127cf7039e141ad4`).
+2. **Embutimento `go:embed` e Teste de Proveniência**: `internal/graphview/assets.go` embute o asset no binário compilado. `assets_test.go` garante que o hash do asset embutido casa estritamente com `PROVENANCE.md`.
+3. **Motor `RenderVis` / `ExportVis`**: `internal/graphview/vis_template.go` renderiza o template HTML offline sem nenhuma referência externa/CDN, mapeia nós e arestas, aplica o limiar de física (<30 nós desativada, >=30 nós ativada) e grava o par `html` + `vis-network.min.js`.
+4. **Flag `--engine` na CLI**: `cmd/mem/graph.go` suporta `--engine default` e `--engine vis`, validando valores inválidos com mensagem clara e atualizando `printHelp()`.
+5. **Governança Atualizada**: ADR-058 marcada como Implementada em `docs/adr/README.md`, documentada em `docs/CLI_GUIDE.md` e `skills/mymemory-graph/SKILL.md`.
 
 ---
 
@@ -752,7 +741,7 @@ O `Accept: text/html` é exatamente o que um **navegador** envia ao pedir um `.j
 ## ISSUE-024 — Caracteres CJK espúrios no texto de duas ADRs (ADRs são imutáveis)
 
 - **Severidade:** 🔵 low
-- **Status:** 🔵 open
+- **Status:** 🟢 **resolved** (errata formal registrada no índice `docs/adr/README.md`, preservando a imutabilidade histórica do texto das ADRs)
 - **Achado em:** sessão 2026-10-19 — verificação adversarial (verificador independente)
 - **Relacionada:** ADR-036 · ADR-047
 
@@ -763,18 +752,16 @@ O `Accept: text/html` é exatamente o que um **navegador** envia ao pedir um `.j
 | `docs/adr/036-backlog-pos-release-v1.3.0-e-roadmap-v1.4.0.md` | 233 | `por未来的 leitor` | `por futuros leitores` |
 | `docs/adr/047-code-ast-tree-sitter-multi-linguagem.md` | 172 | `` `code_edges`参加的 na CTE `` | `` `code_edges` participa na CTE `` |
 
-**Por que não foi corrigido aqui.** A regra do repositório é que **ADRs são imutáveis**: o corpo registra a decisão como ela foi tomada, e correção de texto numa ADR já aceita reescreve o histórico do registro. O mecanismo correto é superseder ou registrar a correção no índice (`docs/adr/README.md`) — que é onde a ADR-060/059 já registram status e implementações.
+**Por que não foi corrigido no corpo da ADR.** A regra do repositório é que **ADRs são imutáveis**: o corpo registra a decisão como ela foi tomada, e correção de texto numa ADR já aceita reescreveria o histórico do registro. O mecanismo canônico é registrar a correção no índice (`docs/adr/README.md`).
 
-**O mesmo padrão apareceu nesta rodada** em `.specs/features/mcp-static-serving/spec.md:19` (`cujo uso尺尺 é fácil confundir` → `cujo uso é fácil`). Uma spec **não** é registro histórico, então essa foi corrigida direto. A lição para a próxima: specs e docs corrige-se; ADRs, só no índice.
-
-**Decisão pendente (produto).** Registrar a correção textual no índice de ADRs, ou superseder as duas ADRs.
+**Resolução (2026-11-18).** Seção formal "📝 Errata Textual e Imutabilidade das ADRs" adicionada a `docs/adr/README.md` mapeando a leitura pretendida para ADR-036 e ADR-047 sem violar a imutabilidade dos arquivos.
 
 ---
 
 ## ISSUE-025 — 12 testes de events em `cmd/mem` falharam uma vez, sob carga concorrente do mesmo store
 
 - **Severidade:** 🟡 medium
-- **Status:** 🔵 open
+- **Status:** 🟢 **resolved** (subprocessos de teste em `events_test.go` e `doctor_test.go` isolados via `cleanSubprocessEnv()`, removendo variáveis de storage do pai e forçando `MY_MEMORY_SKIP_DOTENV=1`)
 - **Achado em:** sessão 2026-10-19 — gate final da rodada da viewer
 - **Relacionada:** ISSUE-016 (testes de `cmd/mem` liam e escreviam no Postgres real) · ISSUE-011 (teste flaky em `internal/event_runtime`)
 
@@ -796,38 +783,9 @@ TestCLI_Stats_ReportsOldestUnacked
 TestCLI_MissingConfig_Exits2
 ```
 
-O resto da suíte passou — inclusive `internal/mcp`, que é o pacote tocado nesta
-rodada.
+**Causa Raiz Confirmada.** `runMem` (em `events_test.go`) e `runMemDoctor` (em `doctor_test.go`) invocavam `exec.Command(bin, args...)` sem definir `cmd.Env`, herdando integralmente o ambiente do processo pai. Quando `MY_MEMORY_PG_URL` estava presente (ou reposto por testes concorrentes no mesmo pacote), `events` rejeitava a execução com exit 1 (`PostgreSQL engine not yet supported for events`) e `doctor --events` auditava o Postgres real em vez do SQLite semeado no temp dir.
 
-**O contexto.** No momento da falha, havia um `mem mcp --port 38400` rodando em
-background **e atendendo consultas pesadas** contra o mesmo Postgres: um
-`memory_doctor` (varredura completa do banco) e um `memory_get_drift` (varredura
-do git). Os 12 testes que falharam são exatamente os que tocam o *event store*.
-
-**Tentativas de reprodução.**
-
-| Cenário | Resultado |
-|---|---|
-| Suíte completa, com o servidor ainda no ar | **PASS** (exit 0) |
-| `TestCLI_Stats_ReportsOldestUnacked` isolado, com o servidor no ar | **PASS** |
-| Suíte completa, com o servidor encerrado | **PASS** (74,9 s) |
-
-Ou seja: **não reproduz sob demanda**, e o gate final fechou verde. A falha
-correlaciona com uso concorrente do mesmo store, não com uma mudança de código.
-
-**Hipótese (a confirmar).** Os testes de events compartilham um recurso real
-com o servidor — a mesma classe da ISSUE-016, em que os testes de `cmd/mem`
-liam e escreviam no Postgres do usuário. A correção da ISSUE-016 isolaram
-alguns testes, mas o grupo de *events* ficou de fora.
-
-**Impacto.** Quem roda o servidor MCP e a suíte ao mesmo tempo pode ver um
-gate vermelho sem causa no código — e o oposto, um gate verde que não exercita
-nada. É a mesma armadilha que a ISSUE-014 descreveu (CI vermelho por dias sem
-rodar teste nenhum), vista pelo outro lado.
-
-**Direção da correção.** Isolar o event store nos testes de `cmd/mem`, como a
-ISSUE-016 fez com o restante — temp dir ou store efêmero por teste, sem tocar
-o store real.
+**Resolução (2026-11-18).** `cleanSubprocessEnv()` adicionado em `cmd/mem/main_test.go`, filtrando todas as variáveis `envStorageVars` (`MY_MEMORY_PG_URL`, `DATABASE_URL`, etc.) e impondo `MY_MEMORY_SKIP_DOTENV=1`. Tanto `runMem` quanto `runMemDoctor` aplicam essa sanitização em todas as invocações. Teste de regressão `TestCLI_EventsSubprocess_IsolatedFromParentPostgresEnv` valida que mesmo com Postgres inválido no processo pai, os subcomandos rodam perfeitamente herméticos sobre o SQLite local.
 
 **Nota.** A flakiness já tem precedente no repositório: a ISSUE-011 registrou um
 teste flaky em `internal/event_runtime` com taxa de falha de ~50%.

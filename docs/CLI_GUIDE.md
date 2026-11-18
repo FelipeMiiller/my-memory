@@ -634,10 +634,13 @@ Exibe a versão do executável, hash Git do commit, data de compilação, versã
 
 ---
 
-### 16. `mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.html>] [--open]`
+### 16. `mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.html>] [--engine <default|vis>] [--open]`
 Gera e abre no navegador uma visualização interativa do grafo da memória do repositório, em uma página HTML/SVG 100% autocontida (Zero-CDN) com simulação de física de forças:
 * **`mem graph view`**: Compila o grafo e abre imediatamente no navegador padrão do sistema.
 * **`mem graph export`**: Compila e grava o arquivo HTML no disco sem abrir o navegador (a menos que `--open` seja passado).
+* **`--engine <default|vis>`** (ADR-058): Seleciona o motor de renderização:
+  - `default`: Renderizador nativo HTML/SVG inline autocontido (Zero-CDN, layout padrão).
+  - `vis`: Renderizador baseado em `vis-network` (10.1.2) vendorizado sem CDN, com física ForceAtlas2, estatísticas de modularidade, detalhe lateral e export do par `g.html` + `vis-network.min.js`.
 * **Filtro de Subgrafo**: Use `--root <nota>` e `--depth <N>` para isolar a vizinhança de uma nota específica.
 * **Recursos da Interface**:
   - Zoom e pan contínuo na tela.

@@ -22,6 +22,7 @@ query that topology and audit its integrity.
 | What is broken? | `mem doctor` / `mem doctor --fix` |
 | What links should exist? | `mem insights --limit 5` |
 | What fell behind the code? | `mem drift --since HEAD~5..HEAD` |
+| Want an interactive browser view? | `mem graph view` (default inline or `--engine vis`, ADR-058) |
 | Is this shape worth drawing? | `mem export --canvas <note> --out graph.canvas` |
 
 ## Tags are edges, not nodes

@@ -201,3 +201,61 @@ func TestResolveStorageAndRepo_DerivesRepoFromDBPath(t *testing.T) {
 		})
 	}
 }
+
+func TestRunGraphCLI_EngineFlag(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "dummy.db")
+	ctx := context.Background()
+
+	// 1. Inválido: sai com erro nomeando os aceitos
+	err := runGraphCLI(ctx, "test-repo", []string{"view", "--engine", "foobar", "--db", dbPath})
+	if err == nil {
+		t.Fatal("esperava erro ao usar --engine foobar")
+	}
+	if !strings.Contains(err.Error(), "use \"default\" ou \"vis\"") {
+		t.Errorf("mensagem de erro inesperada: %v", err)
+	}
+
+	// 2. Default explícito: gera HTML legado
+	outDefault := filepath.Join(tmpDir, "out_default.html")
+	err = runGraphCLI(ctx, "test-repo", []string{"export", "--engine", "default", "--out", outDefault, "--open=false", "--db", dbPath})
+	if err != nil {
+		t.Fatalf("export default falhou: %v", err)
+	}
+	contentDefault, err := os.ReadFile(outDefault)
+	if err != nil {
+		t.Fatalf("ler outDefault: %v", err)
+	}
+	if strings.Contains(string(contentDefault), "vis-network") {
+		t.Error("engine default não deveria conter menção a vis-network")
+	}
+
+	// 3. Vis explícito: gera HTML vis e extrai vis-network.min.js ao lado
+	outVis := filepath.Join(tmpDir, "vis_dir", "out_vis.html")
+	err = runGraphCLI(ctx, "test-repo", []string{"export", "--engine", "vis", "--out", outVis, "--open=false", "--db", dbPath})
+	if err != nil {
+		t.Fatalf("export vis falhou: %v", err)
+	}
+	contentVis, err := os.ReadFile(outVis)
+	if err != nil {
+		t.Fatalf("ler outVis: %v", err)
+	}
+	if !strings.Contains(string(contentVis), "vis-network") {
+		t.Error("engine vis deveria conter menção a vis-network")
+	}
+	assetSide := filepath.Join(tmpDir, "vis_dir", "vis-network.min.js")
+	if _, err := os.Stat(assetSide); err != nil {
+		t.Fatalf("vis-network.min.js não foi gravado ao lado do HTML: %v", err)
+	}
+}
+
+func TestPrintHelp_MentionsEngineFlag(t *testing.T) {
+	helpOut := capturePrintHelp(t)
+
+	if !strings.Contains(helpOut, "--engine <default|vis>") {
+		t.Errorf("printHelp() não menciona --engine <default|vis>:\n%s", helpOut)
+	}
+	if !strings.Contains(helpOut, "'default' ou 'vis'") {
+		t.Errorf("printHelp() não menciona valores aceitos de engine:\n%s", helpOut)
+	}
+}
