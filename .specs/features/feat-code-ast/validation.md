@@ -1,4 +1,4 @@
-﻿> **Relatório promovido.** Este arquivo é o relatório de verificação da feature
+> **Relatório promovido.** Este arquivo é o relatório de verificação da feature
 > de origem `feat-code-ast` após a 2ª iteração do Verifier independente (fechamento
 > formal dos 5 gaps e deferral de tree-sitter formalizado na ADR-047). Ele
 > substitui o relatório da 1ª iteração, que fica preservado em `validation-iter1.md`
