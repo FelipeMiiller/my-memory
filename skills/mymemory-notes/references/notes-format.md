@@ -344,9 +344,9 @@ Flags available on `create`: `--title`, `--tags`, `--type`, `--aliases`, `--cont
 > and `type` from the CLI win; `tags` and `aliases` are unioned without duplicates; keys you did
 > not pass (`category`, `summary`, …) are preserved.
 
-> [!warning]
-> `--if-match <revision>` is **accepted and validated but not yet enforced** on this code path.
-> Do not rely on it for optimistic concurrency yet; verify before depending on it.
+> [!note]
+> `--if-match <revision>` is **fully enforced** via ADR-044 optimistic concurrency.
+> When `--if-match` is provided, `mem note create` and `mem note append` check `documents.revision`. If mismatched, it aborts with exit code 2 (409 Conflict) and records a `conflict.detected` event in the outbox.
 
 ---
 

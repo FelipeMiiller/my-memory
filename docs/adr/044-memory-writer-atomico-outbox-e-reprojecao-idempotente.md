@@ -4,6 +4,7 @@
 - **Status**: Accepted (2026-09-20)
 - **Deciders**: Felipe Miiller, Mavis (orchestrator)
 - **Implementation**: 11/11 tasks verified — see [`.specs/features/memory-writer-atomic/validation.md`](../../.specs/features/memory-writer-atomic/validation.md). Commits `4e0759a..25133d6` (T1-T11) + validation `2f0499c`. 20/22 WRTR ACs PASS, 2/22 WARN (D3 deferral tracked).
+- **Wiring (2026-11-18)**: Pacotes `internal/writer`, `internal/writer/projection` e `internal/policy` reativados e conectados em produção ao `internal/compiler` (`SyncEngine`), `internal/mcp` (`memory_write_note`/`memory_append_section`) e `cmd/mem` (`mem note create/append --if-match`). Eventos `memory.committed` e `conflict.detected` ativos no outbox transacional e controle de revisão monotônico (`documents.revision`).
 - **Tags**: writer, atomicity, outbox, idempotency, projection, markdown, crash-safety
 
 ## Context and Problem Statement

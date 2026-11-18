@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/FelipeMiiller/my-memory/internal/parser"
+	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
 
 // CompiledSource representa um fragmento ou documento fonte utilizado na compilação
@@ -37,8 +39,13 @@ func normalizeHeading(heading string) (string, int) {
 	return clean, level
 }
 
-// AppendSection anexa cirurgicamente um bloco de conteúdo sob uma seção específica ou ao final da nota
+// AppendSection anexa cirurgicamente um bloco de conteúdo sob uma seção específica ou ao final da nota (retrocompatível)
 func AppendSection(vaultRoot, requestedPath, heading, content string, createIfMissing bool) (*NoteResult, error) {
+	return AppendSectionWithWriter(context.Background(), vaultRoot, requestedPath, heading, content, createIfMissing, nil, nil, "")
+}
+
+// AppendSectionWithWriter anexa conteúdo sob uma seção utilizando o Writer atômico e controle de revisão (ADR-044) se fornecido
+func AppendSectionWithWriter(ctx context.Context, vaultRoot, requestedPath, heading, content string, createIfMissing bool, w *writer.Writer, expectedRevision *int64, actor string) (*NoteResult, error) {
 	absPath, relPath, err := SafeResolvePath(vaultRoot, requestedPath)
 	if err != nil {
 		return nil, err
@@ -57,7 +64,7 @@ func AppendSection(vaultRoot, requestedPath, heading, content string, createIfMi
 			return nil, fmt.Errorf("arquivo não encontrado: %s", relPath)
 		}
 		initialBody := fmt.Sprintf("%s\n\n%s\n", cleanHeading, cleanContent)
-		return WriteAtomicNote(vaultRoot, requestedPath, "", initialBody, nil, nil, "concept", nil, false)
+		return WriteAtomicNoteWithWriter(ctx, vaultRoot, requestedPath, "", initialBody, nil, nil, "concept", nil, false, w, expectedRevision, actor)
 	}
 
 	data, err := os.ReadFile(absPath)
@@ -123,8 +130,27 @@ func AppendSection(vaultRoot, requestedPath, heading, content string, createIfMi
 	}
 
 	finalBytes := []byte(updatedText)
-	if err := os.WriteFile(absPath, finalBytes, 0644); err != nil {
-		return nil, fmt.Errorf("falha ao regravar arquivo '%s': %w", absPath, err)
+	var rev int64
+	if w != nil {
+		act := actor
+		if act == "" {
+			act = "user"
+		}
+		writeRes, err := w.Write(ctx, writer.WriteRequest{
+			DocumentID:       absPath,
+			Path:             absPath,
+			Content:          finalBytes,
+			Actor:            act,
+			ExpectedRevision: expectedRevision,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rev = writeRes.Revision
+	} else {
+		if err := os.WriteFile(absPath, finalBytes, 0644); err != nil {
+			return nil, fmt.Errorf("falha ao regravar arquivo '%s': %w", absPath, err)
+		}
 	}
 
 	conns := parser.ExtractConnections(updatedText)
@@ -159,6 +185,7 @@ func AppendSection(vaultRoot, requestedPath, heading, content string, createIfMi
 		Outgoing:    conns.OutgoingLinks,
 		EdgesCount:  len(conns.Edges),
 		Overwritten: true,
+		Revision:    rev,
 	}, nil
 }
 

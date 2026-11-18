@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/FelipeMiiller/my-memory/internal/embedder"
 	"github.com/FelipeMiiller/my-memory/internal/store"
 	"github.com/FelipeMiiller/my-memory/internal/turboquant"
+	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
 
 // runNoteCLI processa os subcomandos 'mem note create' e 'mem note append'
@@ -49,10 +51,6 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 		// get a consistent surface across both paths.
 		ifMatch := cmd.Int64("if-match", -1, "Esperada revisão do documento (se != -1); conflito → exit 2")
 		cmd.Parse(args[1:])
-
-		if *ifMatch >= 0 {
-			fmt.Fprintf(os.Stderr, "⚠️  --if-match is parsed but not yet enforced on `mem note create`; the precondition is not applied yet.\n")
-		}
 
 		if cmd.NArg() < 1 {
 			fmt.Println("Uso: mem note create [opções] <caminho>")
@@ -136,9 +134,14 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 			}
 		}
 
+		var expRev *int64
+		if *ifMatch >= 0 {
+			expRev = ifMatch
+		}
+
 		syncEngine := compiler.NewSyncEngine(database, pgStore, emb, tq, resolvedRepo)
 
-		noteRes, idxRes, err := compiler.WriteAndSyncNote(
+		noteRes, idxRes, err := compiler.WriteAndSyncNoteWithRevision(
 			ctx,
 			syncEngine,
 			resolvedVault,
@@ -150,8 +153,14 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 			*noteType,
 			nil,
 			*overwrite,
+			expRev,
+			"user:cli",
 		)
 		if err != nil {
+			if errors.Is(err, writer.ErrPreconditionFailed) {
+				fmt.Fprintf(os.Stderr, "❌ Conflito de versão (409 Conflict): %v\n", err)
+				os.Exit(2)
+			}
 			return fmt.Errorf("erro ao criar nota: %w", err)
 		}
 
@@ -160,6 +169,9 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 		fmt.Printf("   Título:      %s\n", noteRes.Title)
 		fmt.Printf("   Tipo:        %s\n", noteRes.Type)
 		fmt.Printf("   SHA-256:     %s\n", noteRes.SHA256)
+		if noteRes.Revision > 0 {
+			fmt.Printf("   Revisão:     %d\n", noteRes.Revision)
+		}
 		fmt.Printf("   Arestas:     %d conexões\n", noteRes.EdgesCount)
 		if idxRes != nil {
 			fmt.Printf("   Indexação:   %s (%v)\n", idxRes.Action, idxRes.Duration)
@@ -176,6 +188,7 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 		storage := cmd.String("storage", "", "Força engine: 'sqlite' ou 'postgres'. Default = auto-detect (ADR-040)")
 		targetRepo := cmd.String("repo", "", "Identificador/slug do repositório")
 		vaultDir := cmd.String("vault", "", "Raiz do vault (padrão: auto-detectado)")
+		ifMatch := cmd.Int64("if-match", -1, "Esperada revisão do documento (se != -1); conflito → exit 2")
 		cmd.Parse(args[1:])
 
 		if cmd.NArg() < 1 || *heading == "" {
@@ -244,9 +257,14 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 			}
 		}
 
+		var expRev *int64
+		if *ifMatch >= 0 {
+			expRev = ifMatch
+		}
+
 		syncEngine := compiler.NewSyncEngine(database, pgStore, emb, tq, resolvedRepo)
 
-		noteRes, idxRes, err := compiler.AppendAndSyncSection(
+		noteRes, idxRes, err := compiler.AppendAndSyncSectionWithRevision(
 			ctx,
 			syncEngine,
 			resolvedVault,
@@ -254,8 +272,14 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 			*heading,
 			body,
 			*createIfMissing,
+			expRev,
+			"user:cli",
 		)
 		if err != nil {
+			if errors.Is(err, writer.ErrPreconditionFailed) {
+				fmt.Fprintf(os.Stderr, "❌ Conflito de versão (409 Conflict): %v\n", err)
+				os.Exit(2)
+			}
 			return fmt.Errorf("erro ao anexar seção: %w", err)
 		}
 
@@ -263,6 +287,9 @@ func runNoteCLI(ctx context.Context, emb embedder.Embedder, tq *turboquant.Quant
 		fmt.Printf("   Caminho:     %s\n", noteRes.Path)
 		fmt.Printf("   Cabeçalho:   %s\n", *heading)
 		fmt.Printf("   SHA-256:     %s\n", noteRes.SHA256)
+		if noteRes.Revision > 0 {
+			fmt.Printf("   Revisão:     %d\n", noteRes.Revision)
+		}
 		fmt.Printf("   Arestas:     %d conexões\n", noteRes.EdgesCount)
 		if idxRes != nil {
 			fmt.Printf("   Indexação:   %s (%v)\n", idxRes.Action, idxRes.Duration)

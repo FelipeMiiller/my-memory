@@ -49,7 +49,7 @@ Este diretório contém os Registros de Decisão de Arquitetura (**ADRs**) do pr
 | **[ADR-041](041-issue-009-tag-sem-casa-removida-do-grafo.md)** | Tags sem doc-casa são removidas do grafo (não viram dead links) | Implementado | spec `repo-realignment` (PASS) | 2026-09-18 | `architecture`, `parser`, `graph`, `dead-links`, `tag-resolution` |
 | **[ADR-042](042-nucleo-local-mymemoryd-com-workers-sidecar-isolados.md)** | Núcleo Local `mymemoryd` com Workers Sidecar Isolados | Proposed - nucleo entregue (sem verificacao) | `internal/supervisor/` + `cmd/mymemoryd/` | 2026-09-19 | `runtime`, `supervision`, `sidecar`, `sandbox`, `mymemoryd` |
 | **[ADR-043](043-envelope-de-eventos-canonico-event-runtime.md)** | Envelope de Eventos Canônico (`event_runtime`) | Implementado | spec `event-runtime-event-log` (PASS) | 2026-09-19 | `events`, `event-driven`, `envelope`, `outbox`, `replay`, `idempotency` |
-| **[ADR-044](044-memory-writer-atomico-outbox-e-reprojecao-idempotente.md)** | Memory Writer Atômico, Outbox e Reprojeção Idempotente | Implementado | spec `event-runtime-event-log` (PASS) | 2026-09-19 | `writer`, `atomicity`, `outbox`, `idempotency`, `projection`, `crash-safety` |
+| **[ADR-044](044-memory-writer-atomico-outbox-e-reprojecao-idempotente.md)** | Memory Writer Atômico, Outbox e Reprojeção Idempotente | Implementado | `internal/writer`, compiler, mcp, cli (PASS) | 2026-09-19 | `writer`, `atomicity`, `outbox`, `idempotency`, `projection`, `crash-safety` |
 | **[ADR-045](045-asr-streaming-engine-nemotron-35-via-onnx-runtime.md)** | ASR Streaming Engine — Nemotron 3.5 (0.6B) Embutido via ONNX Runtime | Deferred | padrao da ADR-046 (gatilhos definidos) | 2026-09-19 | `asr`, `voice`, `streaming`, `nemotron`, `onnx-runtime`, `frugal`, `language-pt-br` |
 | **[ADR-046](046-deferred-until-padrao-para-fallbacks-opcionais-em-adrs.md)** | Padrão "Deferred Until" para Fallbacks Opcionais em ADRs | Implementado (convencao) | aplicada na ADR-045 e na ADR-036 | 2026-09-19 | `methodology`, `architecture`, `yagni`, `adr-038`, `deferral`, `scope-reduction`, `cross-cutting` |
 | **[ADR-047](047-code-ast-tree-sitter-multi-linguagem.md)** | Indexação de Código-Fonte via Tree-sitter (Code AST Multi-linguagem) | **Parcial** - so Go; o tree-sitter segue deferido | spec `feat-code-ast` (PARTIAL) | 2026-09-21 | `code-intelligence`, `tree-sitter`, `ast`, `multi-language`, `cgo`, `search`, `hybrid-ranking`, `code-graph` |
@@ -65,7 +65,7 @@ Este diretório contém os Registros de Decisão de Arquitetura (**ADRs**) do pr
 | **[ADR-062](062-contrato-dos-dois-cofres-e-o-que-o-ai-memory-ensina.md)** | Contrato dos dois cofres, critério de prontidão por lado e o que o `ai-memory` ensina | Implementado | spec `fix-doctor-unindexed-links` (PASS) + spec `fix-release-onnx-provider` (PASS) | 2026-11-13 | `central-vault`, `code-graph`, `ai-memory`, `graphify`, `embeddings`, `onnx`, `cgo`, `gaps` |
 | **[ADR-063](063-o-doctor-distingue-link-rompido-de-link-fora-do-indice.md)** | O doctor distingue link rompido de link fora do índice por decisão | Implementado | spec `fix-doctor-unindexed-links` (PASS) | 2026-11-14 | `doctor`, `dead-links`, `health-score`, `obsidian`, `vault`, `adr-013` |
 | **[ADR-064](064-todo-conceito-linkado-no-cofre-central-tem-nota.md)** | Todo conceito linkado no cofre central tem nota | Implementado | spec `central-vault-concept-notes` (PASS) | 2026-11-14 | `cofre-central`, `vault`, `wikilinks`, `moc`, `conteudo`, `adr-062` |
-| **[ADR-065](065-o-caminho-de-limpeza-do-repo-e-inventario-podar-simplificar.md)** | O caminho de limpeza do repo é inventário → podar → simplificar | Implementado (fases 1-2 concluidas) | spec `central-vault-concept-notes` (PASS) + spec `prune-dead-code-2026-11` (PASS) | 2026-11-14 | `governanca`, `limpeza`, `backlog`, `dead-code`, `adr-036`, `adr-062` |
+| **[ADR-065](065-o-caminho-de-limpeza-do-repo-e-inventario-podar-simplificar.md)** | O caminho de limpeza do repo é inventário → podar → simplificar | Implementado (fases 1-3 concluídas) | inventário + poda ISSUE-042 + simplificação de governança (PASS) | 2026-11-14 | `governanca`, `limpeza`, `backlog`, `dead-code`, `adr-036`, `adr-062` |
 | **[ADR-066](066-a-identidade-canonica-do-no-no-grafo.md)** | A identidade canônica do nó no grafo é o id do documento | Implementado | spec `fix-graph-node-identity` (PASS, 18/18 ACs, cofre central reparado) | 2026-11-16 | `graph`, `node-identity`, `documents-id`, `wikilinks`, `indexer`, `doctor` |
 | **[ADR-067](067-mcp-web-viewer-fallback-structured-content-e-protocolo.md)** | MCP Web e Viewer — Regra de Fallback SPA, structuredContent Aditivo e Negociação de Protocolo | Implementado | unit tests em `internal/mcp` + schemas viewer (PASS) | 2026-11-18 | `mcp`, `viewer`, `spa-fallback`, `structured-content`, `protocol-negotiation` |
 > **Como ler o status desta coluna.** O status aqui e o **real**, medido em
@@ -98,12 +98,12 @@ Este diretório contém os Registros de Decisão de Arquitetura (**ADRs**) do pr
 > | Specs com veredito **PASS** / **FAIL** / **PARTIAL** | **61** / **0** / **1** |
 > | Specs com `validation.md` que era **plano**, nao relatorio | **0** (eram 5 — as 5 verificadas em 2026-11-15) |
 > | Specs planejadas, nunca executadas | 6 |
-> | Implementadas e verificadas **sem gaps** | **52** |
+> | Implementadas e verificadas **sem gaps** | **53** |
 > | Implementadas **com gaps** (veredito FAIL ou PARTIAL) | **0** |
 > | Implementadas **sem** verificacao independente | **0** |
-> | Implementada por convencao (ADR-046) / viva como backlog (ADR-036) / fases 1-2 concluidas (ADR-065) | 1 / 1 / 1 |
+> | Implementada por convencao (ADR-046) / viva como backlog (ADR-036) / fases 1-3 concluidas (ADR-065) | 1 / 1 / 1 |
 > | **Parcial** | 1 (ADR-047: so o backend Go) |
-> | **Nao implementada** | 1 (ADR-058, ISSUE-020) |
+> | **Nao implementada** | **0** (ADR-058 implementada na spec `graph-view-vis-engine`) |
 > | Obsoletas (registro preservado) | 6 |
 > | Proposed / Deferred / Slot reservado | 2 / 1 / 1 |
 > | Funcoes sem chamada (17 pelo `deadcode` com a tag do release; 14 depois da prova de chamada) | **14** |
@@ -276,26 +276,20 @@ Este diretório contém os Registros de Decisão de Arquitetura (**ADRs**) do pr
 > que decide o motor em Go puro (ADR-022) e mantém o plano de deferral do
 > tree-sitter intacto.
 
-> [!warning]
-> **ADR-058: decisão aceita, implementação ausente.** A ADR decide vendorizar o
-> vis-network 10.1.2 em `internal/graphview/assets/vis-network.min.js` com
-> `go:embed`, sem CDN e sem build step. Nada disso existe hoje: o diretório
-> `assets/` não foi criado, não há nenhuma ocorrência de `go:embed` em
-> `internal/graphview/`, e a flag `mem graph view --engine vis` não existe — o
-> renderizador ativo continua sendo o HTML autocontido com JS inline
-> (`internal/graphview/template.go:11`), o motor legado das ADR-020/ADR-024. A
-> feature `graph-view-vis-engine` parou na fase **Specify**: tem `spec.md` e
-> `design.md`, mas nenhum `tasks.md`. Registrado como
-> [ISSUE-020](../../.specs/ISSUES.md).
+> [!note]
+> **ADR-058: implementação concluída.** A ADR vendorizou o vis-network 10.1.2 em
+> `internal/graphview/assets/vis-network.min.js` com `go:embed`, sem CDN e sem build step.
+> O motor é ativado via `mem graph view --engine vis` ou chamada MCP correspondente,
+> fechando a [ISSUE-020](../../.specs/ISSUES.md).
 
-> [!warning]
-> **ADR-044: decisão mantida, implementação removida.** Em `9bc28c7` os pacotes
-> `internal/writer`, `internal/writer/projection` e `internal/policy` foram apagados por
-> não terem importadores, e o comando `mem write` nunca chegou a existir. A decisão de
-> arquitetura continua válida, mas **a precondição de escrita (`--if-match` / `IfMatch`)
-> não é implementada em nenhum caminho hoje** — o parâmetro é aceito e ignorado pelo CLI
-> e pelo MCP. Trate a ADR-044 como especificação não implementada, não como estado atual.
-> A observer levantou isso na análise de gap de 2026-10-18.
+> [!note]
+> **ADR-044: implementação restaurada e integrada em produção.** Os pacotes
+> `internal/writer`, `internal/writer/projection` e `internal/policy` foram reativados e
+> conectados ao `internal/compiler` (`SyncEngine`), `internal/mcp` (`memory_write_note` e
+> `memory_append_section`) e `cmd/mem` (`mem note create/append --if-match`). O writer atômico
+> emite eventos `memory.committed` e `conflict.detected` no outbox transacional (`event_log`),
+> mantendo controle de versão monotônico (`documents.revision`) e rejeitando concorrência conflitante
+> com erro 409 Conflict.
 
 > [!warning]
 > **ADR-054: duas correções factuais na medição de 2026-10-18.** O corpo da ADR é

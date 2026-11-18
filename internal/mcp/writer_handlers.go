@@ -3,11 +3,13 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/FelipeMiiller/my-memory/internal/compiler"
 	"github.com/FelipeMiiller/my-memory/internal/parser"
+	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
 
 // RawRelation auxilia o unmarshaling de relações em tools/call
@@ -31,13 +33,9 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 			Repository string        `json:"repository"`
 			VaultRoot  string        `json:"vault_root"`
 			// IfMatch is the ADR-044 precondition parameter. nil means
-			// "no precondition", which is the only behaviour implemented.
-			//
-			// The writer package ADR-044 specified was removed in 9bc28c7: it
-			// had no importers and `mem write` never shipped, so the MCP path
-			// was always the sole consumer. The parameter is accepted and
-			// ignored on both the CLI and the MCP path. Enforcing it needs a
-			// revision check at the write site - tracked in .specs/ISSUES.md.
+			// "no precondition" (auto-increments revision). When specified,
+			// enforces expected_revision == current_revision, returning 409 Conflict
+			// and emitting conflict.detected event on mismatch.
 			IfMatch *int64 `json:"if_match,omitempty"`
 		}
 
@@ -81,7 +79,7 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 			}
 		}
 
-		noteRes, idxRes, err := compiler.WriteAndSyncNote(
+		noteRes, idxRes, err := compiler.WriteAndSyncNoteWithRevision(
 			ctx,
 			engine,
 			vRoot,
@@ -93,8 +91,19 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 			raw.NoteType,
 			parserEdges,
 			raw.Overwrite,
+			raw.IfMatch,
+			"agent:mcp",
 		)
 		if err != nil {
+			if errors.Is(err, writer.ErrPreconditionFailed) {
+				return CallToolResult{
+					IsError: true,
+					Content: []ToolContent{{
+						Type: "text",
+						Text: fmt.Sprintf("❌ Conflito de revisão (409 Conflict): %v", err),
+					}},
+				}, nil
+			}
 			return CallToolResult{
 				IsError: true,
 				Content: []ToolContent{{
@@ -110,6 +119,9 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 		sb.WriteString(fmt.Sprintf("- **Título:** %s\n", noteRes.Title))
 		sb.WriteString(fmt.Sprintf("- **Tipo:** `%s`\n", noteRes.Type))
 		sb.WriteString(fmt.Sprintf("- **SHA-256:** `%s`\n", noteRes.SHA256))
+		if noteRes.Revision > 0 {
+			sb.WriteString(fmt.Sprintf("- **Revisão:** `%d`\n", noteRes.Revision))
+		}
 		if len(noteRes.Tags) > 0 {
 			sb.WriteString(fmt.Sprintf("- **Tags:** %s\n", strings.Join(noteRes.Tags, ", ")))
 		}
@@ -138,6 +150,7 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			CreateIfMissing *bool  `json:"create_if_missing"`
 			Repository      string `json:"repository"`
 			VaultRoot       string `json:"vault_root"`
+			IfMatch         *int64 `json:"if_match,omitempty"`
 		}
 
 		if len(args) == 0 {
@@ -171,7 +184,7 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			vRoot = "."
 		}
 
-		noteRes, idxRes, err := compiler.AppendAndSyncSection(
+		noteRes, idxRes, err := compiler.AppendAndSyncSectionWithRevision(
 			ctx,
 			engine,
 			vRoot,
@@ -179,8 +192,19 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			raw.Heading,
 			raw.Content,
 			createIfMissing,
+			raw.IfMatch,
+			"agent:mcp",
 		)
 		if err != nil {
+			if errors.Is(err, writer.ErrPreconditionFailed) {
+				return CallToolResult{
+					IsError: true,
+					Content: []ToolContent{{
+						Type: "text",
+						Text: fmt.Sprintf("❌ Conflito de revisão (409 Conflict): %v", err),
+					}},
+				}, nil
+			}
 			return CallToolResult{
 				IsError: true,
 				Content: []ToolContent{{
@@ -196,6 +220,9 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 		sb.WriteString(fmt.Sprintf("- **Cabeçalho:** `%s`\n", raw.Heading))
 		sb.WriteString(fmt.Sprintf("- **Título da Nota:** %s\n", noteRes.Title))
 		sb.WriteString(fmt.Sprintf("- **SHA-256 Atualizado:** `%s`\n", noteRes.SHA256))
+		if noteRes.Revision > 0 {
+			sb.WriteString(fmt.Sprintf("- **Revisão:** `%d`\n", noteRes.Revision))
+		}
 		sb.WriteString(fmt.Sprintf("- **Total de Arestas:** %d conexões\n", noteRes.EdgesCount))
 		if idxRes != nil {
 			sb.WriteString(fmt.Sprintf("- **Status da Indexação:** `%s` (duração: %v)\n", idxRes.Action, idxRes.Duration))

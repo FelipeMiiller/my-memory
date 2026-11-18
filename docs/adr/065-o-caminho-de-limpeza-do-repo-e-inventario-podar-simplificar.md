@@ -1,7 +1,7 @@
 # ADR-065: O caminho de limpeza do repo é inventário → podar → simplificar
 
 - **Date**: 2026-11-14
-- **Status**: Accepted — **primeiro passo pendente** (o inventário read-only)
+- **Status**: Accepted — **Fases 1, 2 e 3 Concluídas** (Inventário → Poda → Simplificação de Governança)
 - **Deciders**: Felipe Miiller, Mavis (orchestrator)
 - **Tags**: governanca, limpeza, backlog, dead-code, adr-036, adr-062
 - **Adenda**: [ADR-036](036-backlog-pos-release-v1.3.0-e-roadmap-v1.4.0.md) (backlog pós-release) · [ADR-062](062-contrato-dos-dois-cofres-e-o-que-o-ai-memory-ensina.md) (a matriz de gaps)

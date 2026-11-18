@@ -3,7 +3,13 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/FelipeMiiller/my-memory/internal/compiler"
+	"github.com/FelipeMiiller/my-memory/internal/db"
 )
 
 // TestNewMemoryWriteNoteHandler_AcceptsIfMatch validates that the
@@ -64,5 +70,86 @@ func TestNewMemoryWriteNoteHandler_AcceptsIfMatch(t *testing.T) {
 			// handler accepts the new parameter shape.
 			_, _ = handler(context.Background(), json.RawMessage(tc.args))
 		})
+	}
+}
+
+// TestMemoryWriteNoteHandler_EnforcesIfMatch valida o ciclo de vida completo do ADR-044
+// através do handler MCP memory_write_note: criação com revision 0, detecção de conflito
+// retornando 409 Conflict, e atualização subsequente incrementando revision.
+func TestMemoryWriteNoteHandler_EnforcesIfMatch(t *testing.T) {
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "test.db")
+	database, err := db.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	defer database.Close()
+
+	engine := compiler.NewSyncEngine(database, nil, nil, nil, "default")
+	handler := NewMemoryWriteNoteHandler(engine, tempDir)
+
+	ctx := context.Background()
+
+	// 1. Criação com expected revision 0 é aceita com sucesso
+	createPayload := fmt.Sprintf(`{"path":"test.md","content":"initial content","if_match":0,"vault_root":%q}`, tempDir)
+	res1, err := handler(ctx, json.RawMessage(createPayload))
+	if err != nil {
+		t.Fatalf("handler err: %v", err)
+	}
+	r1, ok := res1.(CallToolResult)
+	if !ok || r1.IsError {
+		t.Fatalf("esperava sucesso na criação, obteve: %+v", res1)
+	}
+
+	// Verifica se a revisão gravada no banco é 1
+	var rev int64
+	absPath := filepath.Join(tempDir, "test.md")
+	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+		t.Fatalf("query revision: %v", err)
+	}
+	if rev != 1 {
+		t.Fatalf("esperava revisão 1, obteve %d", rev)
+	}
+
+	// 2. Conflito: tentativa de escrita com expected revision 99 falha com 409 Conflict
+	badPayload := fmt.Sprintf(`{"path":"test.md","content":"conflicting content","if_match":99,"vault_root":%q,"overwrite":true}`, tempDir)
+	res2, err := handler(ctx, json.RawMessage(badPayload))
+	if err != nil {
+		t.Fatalf("handler err: %v", err)
+	}
+	r2, ok := res2.(CallToolResult)
+	if !ok || !r2.IsError {
+		t.Fatalf("esperava erro 409 de conflito, obteve: %+v", res2)
+	}
+	if !strings.Contains(r2.Content[0].Text, "409 Conflict") {
+		t.Fatalf("esperava texto contendo '409 Conflict', obteve: %s", r2.Content[0].Text)
+	}
+
+	// Verifica se o evento conflict.detected foi emitido no event_log
+	var conflictCount int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM event_log WHERE event_type = 'conflict.detected'`).Scan(&conflictCount); err != nil {
+		t.Fatalf("query event_log: %v", err)
+	}
+	if conflictCount != 1 {
+		t.Fatalf("esperava 1 evento conflict.detected no event_log, obteve %d", conflictCount)
+	}
+
+	// 3. Sucesso: escrita com expected revision 1 avança para revision 2
+	goodPayload := fmt.Sprintf(`{"path":"test.md","content":"updated content","if_match":1,"vault_root":%q,"overwrite":true}`, tempDir)
+	res3, err := handler(ctx, json.RawMessage(goodPayload))
+	if err != nil {
+		t.Fatalf("handler err: %v", err)
+	}
+	r3, ok := res3.(CallToolResult)
+	if !ok || r3.IsError {
+		t.Fatalf("esperava sucesso na atualização, obteve: %+v", res3)
+	}
+
+	// Verifica se a revisão avançou para 2
+	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+		t.Fatalf("query revision: %v", err)
+	}
+	if rev != 2 {
+		t.Fatalf("esperava revisão 2, obteve %d", rev)
 	}
 }

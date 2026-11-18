@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Memory Writer Atômico com Outbox e Concorrência Otimista (ADR-044)**:
+  integração em produção dos pacotes `internal/writer`, `internal/writer/projection` e
+  `internal/policy` via `internal/compiler` (`SyncEngine`), `internal/mcp`
+  (`memory_write_note`, `memory_append_section`) e `cmd/mem` (`mem note create/append --if-match`).
+  Emite eventos `memory.committed` e `conflict.detected` no outbox transacional (`event_log`),
+  mantém monotonicidade de revisões (`documents.revision`) e rejeita concorrência conflitante
+  com erro 409 Conflict (`exit code 2` no CLI).
+
 - **Renderizador vis-network vendorizado (`mem graph view --engine vis`) (ADR-058 / ISSUE-020)**:
   asset standalone UMD `vis-network.min.js` (10.1.2, 652 kB) embutido no binário via `go:embed`
   com licença dupla Apache-2.0 / MIT e registro de proveniência com hash SHA-256 verificado por teste.

@@ -597,14 +597,15 @@ Executa a suíte de micro-benchmarks quantitativos da biblioteca (TurboQuant 4-b
 Cria ou anexa seções em notas atômicas em Markdown com frontmatter YAML limpo e sincronização cirúrgica imediata no banco de dados e grafo:
 * `create`: Cria nota atômica com frontmatter (`title`, `type`, `tags`, `aliases`) e corpo Markdown. Rejeita sobrescrita a menos que `--overwrite` seja passado.
 * `append`: Anexa texto cirurgicamente antes da próxima seção de mesmo nível ou cria nova seção caso não exista.
+* `--if-match <revisão>`: Controle de concorrência otimista (ADR-044). Valida se a revisão atual do documento coincide com a versão esperada (`0` para criação de novo documento). Em caso de divergência, aborta com erro 409 Conflict (`exit code 2`) e registra o evento `conflict.detected` no outbox.
 
 **Exemplo:**
 ```bash
-# Criar nota atômica:
-./bin/mem.exe note create --title "Padrão de Autenticação" --tags "auth,security" --type "concept" concepts/auth.md
+# Criar nota atômica com validação de versão inicial:
+./bin/mem.exe note create --title "Padrão de Autenticação" --tags "auth,security" --type "concept" --if-match 0 concepts/auth.md
 
-# Anexar nova seção:
-./bin/mem.exe note append --heading "## Sessões e Cookies" concepts/auth.md "Configurar cookies com flags HttpOnly e SameSite=Strict."
+# Anexar nova seção garantindo que ninguém editou antes (ex: revisão esperada 1):
+./bin/mem.exe note append --heading "## Sessões e Cookies" --if-match 1 concepts/auth.md "Configurar cookies com flags HttpOnly e SameSite=Strict."
 ```
 
 ---

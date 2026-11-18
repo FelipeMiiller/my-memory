@@ -134,6 +134,9 @@ jobs:
       - name: Run Event Runtime Tests
         run: go test -v -cover ./internal/event_runtime/...
 
+      - name: Run Writer & Policy Tests
+        run: go test -v -cover ./internal/writer/... ./internal/writer/projection ./internal/policy/...
+
       - name: Run Federation Tests
         run: go test -v -cover ./internal/federation/...
 

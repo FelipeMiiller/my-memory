@@ -6,10 +6,12 @@ import (
 	"fmt"
 
 	"github.com/FelipeMiiller/my-memory/internal/embedder"
+	"github.com/FelipeMiiller/my-memory/internal/event_runtime"
 	"github.com/FelipeMiiller/my-memory/internal/parser"
 	"github.com/FelipeMiiller/my-memory/internal/store"
 	"github.com/FelipeMiiller/my-memory/internal/turboquant"
 	"github.com/FelipeMiiller/my-memory/internal/watcher"
+	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
 
 // SyncEngine gerencia a sincronização cirúrgica de notas com a camada de persistência
@@ -19,16 +21,22 @@ type SyncEngine struct {
 	Emb      embedder.Embedder
 	TQ       *turboquant.Quantizer
 	RepoSlug string
+	Writer   *writer.Writer
 }
 
 // NewSyncEngine cria uma nova instância de SyncEngine
 func NewSyncEngine(database *sql.DB, pgStore *store.PostgresStore, emb embedder.Embedder, tq *turboquant.Quantizer, repoSlug string) *SyncEngine {
+	var w *writer.Writer
+	if database != nil {
+		w = writer.New(database, event_runtime.NewLog(database))
+	}
 	return &SyncEngine{
 		SQLiteDB: database,
 		PGStore:  pgStore,
 		Emb:      emb,
 		TQ:       tq,
 		RepoSlug: repoSlug,
+		Writer:   w,
 	}
 }
 
@@ -61,8 +69,8 @@ func (s *SyncEngine) SyncFile(ctx context.Context, absPath string) (*watcher.Ind
 	return &watcher.IndexResult{Action: "skipped", DocID: absPath}, nil
 }
 
-// WriteAndSyncNote grava a nota e dispara a sincronização cirúrgica imediata
-func WriteAndSyncNote(
+// WriteAndSyncNoteWithRevision grava a nota atomicamente respeitando a revisão esperada (ADR-044) e sincroniza
+func WriteAndSyncNoteWithRevision(
 	ctx context.Context,
 	sync *SyncEngine,
 	vaultRoot, requestedPath, title, content string,
@@ -70,8 +78,14 @@ func WriteAndSyncNote(
 	noteType string,
 	relations []parser.EdgeConnection,
 	overwrite bool,
+	expectedRevision *int64,
+	actor string,
 ) (*NoteResult, *watcher.IndexResult, error) {
-	noteRes, err := WriteAtomicNote(vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite)
+	var w *writer.Writer
+	if sync != nil {
+		w = sync.Writer
+	}
+	noteRes, err := WriteAtomicNoteWithWriter(ctx, vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite, w, expectedRevision, actor)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,14 +98,33 @@ func WriteAndSyncNote(
 	return noteRes, indexRes, nil
 }
 
-// AppendAndSyncSection anexa conteúdo sob uma seção e sincroniza cirurgicamente
-func AppendAndSyncSection(
+// WriteAndSyncNote grava a nota e dispara a sincronização cirúrgica imediata (compatibilidade retroativa)
+func WriteAndSyncNote(
+	ctx context.Context,
+	sync *SyncEngine,
+	vaultRoot, requestedPath, title, content string,
+	tags, aliases []string,
+	noteType string,
+	relations []parser.EdgeConnection,
+	overwrite bool,
+) (*NoteResult, *watcher.IndexResult, error) {
+	return WriteAndSyncNoteWithRevision(ctx, sync, vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite, nil, "")
+}
+
+// AppendAndSyncSectionWithRevision anexa conteúdo sob uma seção respeitando a revisão esperada (ADR-044) e sincroniza
+func AppendAndSyncSectionWithRevision(
 	ctx context.Context,
 	sync *SyncEngine,
 	vaultRoot, requestedPath, heading, content string,
 	createIfMissing bool,
+	expectedRevision *int64,
+	actor string,
 ) (*NoteResult, *watcher.IndexResult, error) {
-	noteRes, err := AppendSection(vaultRoot, requestedPath, heading, content, createIfMissing)
+	var w *writer.Writer
+	if sync != nil {
+		w = sync.Writer
+	}
+	noteRes, err := AppendSectionWithWriter(ctx, vaultRoot, requestedPath, heading, content, createIfMissing, w, expectedRevision, actor)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -102,6 +135,16 @@ func AppendAndSyncSection(
 	}
 
 	return noteRes, indexRes, nil
+}
+
+// AppendAndSyncSection anexa conteúdo sob uma seção e sincroniza cirurgicamente (compatibilidade retroativa)
+func AppendAndSyncSection(
+	ctx context.Context,
+	sync *SyncEngine,
+	vaultRoot, requestedPath, heading, content string,
+	createIfMissing bool,
+) (*NoteResult, *watcher.IndexResult, error) {
+	return AppendAndSyncSectionWithRevision(ctx, sync, vaultRoot, requestedPath, heading, content, createIfMissing, nil, "")
 }
 
 // CompileAndSyncTopicNote sintetiza resultados de busca, grava a nota e sincroniza com o banco

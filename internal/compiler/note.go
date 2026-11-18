@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/FelipeMiiller/my-memory/internal/parser"
+	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
 
 // stripBOM remove o Byte Order Mark (U+FEFF) do início de uma string.
@@ -146,6 +148,7 @@ type NoteResult struct {
 	Outgoing    []string `json:"outgoing_links"`
 	EdgesCount  int      `json:"edges_count"`
 	Overwritten bool     `json:"overwritten"`
+	Revision    int64    `json:"revision,omitempty"` // Revisão atômica (ADR-044)
 }
 
 // SafeResolvePath confina estritamente o caminho solicitado dentro dos limites do vault
@@ -239,8 +242,13 @@ func FormatFrontmatter(title, noteType string, tags, aliases []string, now time.
 	return b.String()
 }
 
-// WriteAtomicNote grava uma nova nota atômica no vault garantindo UTF-8 sem BOM e frontmatter
+// WriteAtomicNote grava uma nova nota atômica no vault garantindo UTF-8 sem BOM e frontmatter (retrocompatível)
 func WriteAtomicNote(vaultRoot, requestedPath, title, content string, tags, aliases []string, noteType string, relations []parser.EdgeConnection, overwrite bool) (*NoteResult, error) {
+	return WriteAtomicNoteWithWriter(context.Background(), vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite, nil, nil, "")
+}
+
+// WriteAtomicNoteWithWriter grava a nota utilizando o Writer transacional e controle de revisão (ADR-044) se fornecido
+func WriteAtomicNoteWithWriter(ctx context.Context, vaultRoot, requestedPath, title, content string, tags, aliases []string, noteType string, relations []parser.EdgeConnection, overwrite bool, w *writer.Writer, expectedRevision *int64, actor string) (*NoteResult, error) {
 	absPath, relPath, err := SafeResolvePath(vaultRoot, requestedPath)
 	if err != nil {
 		return nil, err
@@ -313,9 +321,28 @@ func WriteAtomicNote(vaultRoot, requestedPath, title, content string, tags, alia
 		return nil, fmt.Errorf("falha ao criar diretório pai '%s': %w", filepath.Dir(absPath), err)
 	}
 
-	// Grava no disco
-	if err := os.WriteFile(absPath, finalBytes, 0644); err != nil {
-		return nil, fmt.Errorf("falha ao gravar arquivo '%s': %w", absPath, err)
+	var rev int64
+	if w != nil {
+		act := actor
+		if act == "" {
+			act = "user"
+		}
+		writeRes, err := w.Write(ctx, writer.WriteRequest{
+			DocumentID:       absPath,
+			Path:             absPath,
+			Content:          finalBytes,
+			Actor:            act,
+			ExpectedRevision: expectedRevision,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rev = writeRes.Revision
+	} else {
+		// Grava no disco diretamente
+		if err := os.WriteFile(absPath, finalBytes, 0644); err != nil {
+			return nil, fmt.Errorf("falha ao gravar arquivo '%s': %w", absPath, err)
+		}
 	}
 
 	// Extrai conexões e metadados para feedback imediato
@@ -354,5 +381,6 @@ func WriteAtomicNote(vaultRoot, requestedPath, title, content string, tags, alia
 		Outgoing:    conns.OutgoingLinks,
 		EdgesCount:  len(conns.Edges),
 		Overwritten: existed,
+		Revision:    rev,
 	}, nil
 }
