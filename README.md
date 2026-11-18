@@ -22,7 +22,7 @@ O **My-Memory** resolve isso unificando **busca vetorial**, **grafo de conhecime
 
 ---
 
-## ⚡ Arquitetura em 8 Pilares
+## ⚡ Pilares Arquiteturais (10 Pilares)
 
 ```
                                 [ Arquivos Markdown / Notas ]
@@ -46,7 +46,7 @@ O **My-Memory** resolve isso unificando **busca vetorial**, **grafo de conhecime
        │                              SQLite Local (memory.db)                                 │
        │  • documents         • chunks_vec (vec0)          • graph_nodes                       │
        │  • chunks            • chunks_turboquant (4-bit)  • graph_edges                       │
-       │  • chunks_fts (BM25)                                                                  │
+       │  • chunks_fts (BM25) • event_log (outbox)         • document_tags                     │
        └───────────────────────────────────────────────────────────────────────────────────────┘
                                                    ▲
                                                    │
@@ -59,12 +59,13 @@ O **My-Memory** resolve isso unificando **busca vetorial**, **grafo de conhecime
 1. **📦 SQLite Unificado & PostgreSQL Opcional:** Sem dependências pesadas (sem Neo4j, sem Pinecone, sem Elasticsearch). Armazena documentos, tabela virtual `sqlite-vec`, índice léxico `FTS5 (BM25)` e conexões de grafo em um arquivo local único ou em PostgreSQL corporativo com `pgvector`.
 2. **🔬 TurboQuant (Google DeepMind, ICLR 2026):** Implementação pioneira em Go da quantização de 4-bits com 32 reflexões ortogonais de Householder ($R^T R = I$). Reduz o consumo vetorial em **~87%** (de 1.536 para 196 bytes por chunk) mantendo fidelidade $> 99\%$.
 3. **🕸 Grafo Estilo Obsidian via SQL Recursivo:** Extrai conexões explícitas de notas (`[[links]]` e `#tags` — as tags só viram aresta quando o nome da tag casa com o título de uma nota, para não criar nós mortos, ADR-041; identidade canônica unificada em `documents.id`, ADR-066), permitindo travessias relacionais, detecção de comunidades (LPA) e análise de raio de impacto em microssegundos.
-4. **🔌 Model Context Protocol (MCP) Nativo:** Conecta-se diretamente aos assistentes de codificação de IA via `stdio` (JSON-RPC 2.0) ou rede HTTP/SSE, expondo ferramentas de busca e expansão de contexto.
+4. **🔌 Model Context Protocol (MCP) Nativo:** Conecta-se diretamente aos assistentes de codificação de IA via `stdio` (JSON-RPC 2.0) ou rede HTTP/SSE, expondo 26 ferramentas de busca, expansão e governança cognitiva.
 5. **🏛️ Federação, Cofre Central e Wikilinks Cross-Vault:** Vincula um Cofre Central de padrões corporativos (Google Drive / OneDrive para Obsidian) a repositórios satélites com `repo_id` criptográfico imutável, catálogo global (`~/.memory/config.yaml`), zero-credentials no Git, busca híbrida federada via RRF e protocolo canônico universal `memory://<repo>/<path>` para resolução transparente de wikilinks cross-vault em editores e MCP.
 6. **🌳 Code Graph do Vault de Repositório (ADR-061):** o *code graph* do repositório — parser sintático em **Go puro** (`go/parser` + `go/ast` + `go/token` da stdlib: sem CGO, sem build tag, o binário padrão já indexa código). Símbolos em `code_files`/`code_symbols` e arestas **estruturais** em `code_edges` — `calls` (com o **ponto de chamada**, arquivo:linha da expressão de chamada), `imports`, `inherits`, `uses_type` e `references`. Cada aresta carrega **proveniência** (`epistemic_status`: `EXTRACTED` quando resolvida no escopo do pacote, `INFERRED` quando resolvida só por nome) e `confidence`; o destino ambíguo vai para `code_edges_uncertain` com a razão e **nunca** vira aresta resolvida (ADR-011). As arestas **estruturais** vêm do backend AST, que hoje entende **Go**; as demais linguagens seguem no fallback determinístico da ADR-047, com arestas `references` por **igualdade de nome** (`INFERRED`) — sem ponto de chamada, e só quando outro símbolo tem o mesmo nome simples. O grafo é gravado no **engine configurado** (PostgreSQL quando o vault está no PostgreSQL, SQLite quando está no SQLite) e filtrado por `repository` (`repo_id`), como o grafo de notas. Superfície: `mem code-index`/`code-search`/`code-graph`/`code-stats` e as tools MCP `memory_code_search`/`memory_code_neighbors`, com boost RRF 2× em `qualified_name`. O ADR-047 (tree-sitter) **não** foi supersedido — o plano de deferral do binding real segue intacto.
-7. **🖥️ Painel de Métricas da Memória (`viewer/`):** SPA React 19 + Vite 8 que **o próprio MCP serve** — sem processo extra, sem CDN, sem runtime de aplicação. Cinco visões: Health Score e prontidão, hubs e comunidades do grafo, leitura de notas com `[[wikilinks]]` navegáveis, drift semântico e o **code graph** (rota `/code`: símbolos de um repositório e seus vizinhos estruturais, com o tipo da aresta e o ponto de chamada). Build estático local, publicado em `.mymemory/www/app/` com barreira honesta de 404 para assets e negociação de protocolo (ADR-059, ADR-060, ADR-067).
+7. **🖥️ Painel de Métricas da Memória (`viewer/`):** SPA React 19 + Vite 8 que **o próprio MCP serve** — sem processo extra, sem CDN, sem runtime de aplicação (ADR-059, ADR-060, ADR-067). Cinco visões: Health Score e prontidão, hubs e comunidades do grafo, leitura de notas com `[[wikilinks]]` navegáveis, drift semântico e o **code graph** (rota `/code`: símbolos de um repositório e seus vizinhos estruturais, com o tipo da aresta e o ponto de chamada). Build estático local, publicado em `.mymemory/www/app/` com barreira honesta de 404 para assets e negociação de protocolo.
 8. **🏷️ Superfície de Tags do Obsidian:** A tag deixa de ser descartada na indexação e vira **dado consultável**: a tabela `document_tags` guarda cada tag do documento, inclusive a órfã, gravada **antes** da resolução fuzzy (ADR-055). A superfície expõe `mem tags` (inventário), `mem tag <nome>` (a tag e suas descendentes), `mem search --tag <tag>` (filtro push-down da busca) e as tools MCP `memory_get_tags` e `memory_get_tag`. A aresta `tagged_as` do grafo continua sendo criada **só** para as tags resolvidas — a tabela não reinstala o nó morto que a ADR-041 eliminou.
-9. **🩺 Doctor que sabe a diferença entre link quebrado e link excluído (ADR-063):** o `mem doctor` confere cada link suspeito **contra o disco do vault** e classifica em **três** categorias — **rompido** (não existe em disco nem no índice), **fora do índice por decisão** (existe em disco, mas fora do escopo de indexação, como o material bruto do cofre central) e **não verificável** (a raiz do vault é desconhecida ou ilegível). Só o rompido e o não verificável penalizam o Health Score, e o `--fix` **nunca** apaga uma aresta cujo alvo existe em disco — a rotina de correção consome a **mesma** lista que o relatório mostra. A raiz do vault vem de `--vault` › catálogo do repositório auditado › `central_vault.path` (só o cofre central) › diretório atual; o alvo resolve por basename, caminho relativo, `title:` ou `alias:`, com match **exato** (nunca fuzzy). Superfície: `mem doctor [--vault <caminho>]` e a tool MCP `memory_doctor`, com as mesmas contagens nos dois caminhos.
+9. **🩺 Doctor com Discriminação Tripla de Links (ADR-063):** o `mem doctor` confere cada link suspeito **contra o disco do vault** e classifica em **três** categorias — **rompido** (não existe em disco nem no índice), **fora do índice por decisão** (existe em disco, mas fora do escopo de indexação, como o material bruto do cofre central) e **não verificável** (a raiz do vault é desconhecida ou ilegível). Só o rompido e o não verificável penalizam o Health Score, e o `--fix` **nunca** apaga uma aresta cujo alvo existe em disco — a rotina de correção consome a **mesma** lista que o relatório mostra. Superfície: `mem doctor [--vault <caminho>]` e a tool MCP `memory_doctor`.
+10. **✍️ Memory Writer Atômico com Outbox e Concorrência Otimista (ADR-044):** Garante atomicidade transacional e crash-safety na criação e alteração de notas (`mem note create`/`append` e tools `memory_write_note`/`append_section`). Controle de revisão monotônico em `documents.revision`, suporte a concorrência otimista via `--if-match <revisão>` (rejeitando edições concorrentes com status `409 Conflict`) e outbox transacional (`event_log`) emitindo eventos `memory.committed` e `conflict.detected`.
 
 ---
 
@@ -160,6 +161,15 @@ mem lesson "Cache incremental só reindexa o que mudou" \
   --summary "O cache SHA-256 evita reindexar notas inalteradas"
 ```
 
+### 6. Criar e Anexar Notas com Concorrência Otimista (ADR-044)
+```bash
+# Criar nota atômica com frontmatter padronizado e validação de versão inicial:
+mem note create --title "Padrão de Autenticação" --tags "auth,security" --if-match 0 concepts/auth.md
+
+# Anexar nova seção garantindo que a revisão esperada é 1 (rejeita concorrência com 409 Conflict):
+mem note append --heading "## Sessões e Cookies" --if-match 1 concepts/auth.md "Configurar cookies seguros."
+```
+
 > [!note]
 > O My-Memory separa **dois conceitos de memória** (ADR-061): o **Cofre Central**,
 > onde vive a aprendizagem (notas Markdown Obsidian, como as lições do
@@ -189,13 +199,16 @@ O My-Memory gera um **visualizador interativo de grafo em HTML/SVG standalone** 
 
 ### 🕹️ Como Gerar e Abrir:
 ```bash
-# 1. Gerar e abrir automaticamente no navegador padrão
+# 1. Gerar com motor clássico (HTML/SVG inline) e abrir automaticamente no navegador padrão
 ./bin/mem.exe graph view --open
 
-# 2. Exportar para um arquivo HTML específico
+# 2. Gerar com motor vis-network 10.1.2 vendorizado (ForceAtlas2 dinâmico, offline e deep links — ADR-058)
+./bin/mem.exe graph view --engine vis --open
+
+# 3. Exportar para um arquivo HTML específico
 ./bin/mem.exe export --html graph.html
 
-# 3. Via ferramenta MCP para Agentes de IA
+# 4. Via ferramenta MCP para Agentes de IA
 # A tool memory_visualize_graph compila e salva o grafo instantaneamente.
 ```
 
@@ -227,7 +240,7 @@ Abra **http://127.0.0.1:38400/**.
 | **Código** | Símbolos de um repositório e seus vizinhos estruturais, com o **tipo da aresta** (`calls`, `imports`, `inherits`, `uses_type`, `references`) e o **ponto de chamada** | `memory_code_search`, `memory_code_neighbors` |
 
 O botão **Abrir grafo interativo** em cada visão invoca `memory_visualize_graph`
-e abre a URL servida do artefato — a mesma que o agente recebe.
+e abre a URL servida do artefato — a mesma que o agente recebe. Consulte [`viewer/README.md`](viewer/README.md) para a documentação técnica detalhada da SPA.
 
 > [!warning]
 > O transporte HTTP do MCP **não tem autenticação** (lacuna pré-existente,
@@ -246,7 +259,8 @@ Para mergulhar nos detalhes operacionais, matemáticos e de integração, consul
 | 📖 [**`COMO_USAR.md`**](COMO_USAR.md) | **Desenvolvedores** | Manual prático de comandos CLI, exemplos de busca, configuração de PostgreSQL/SQLite e monitoramento em tempo real. |
 | 🔍 [**`COMO_FUNCIONA.md`**](COMO_FUNCIONA.md) | **Engenheiros & Arquitetos** | Explicação profunda da arquitetura, matemática do TurboQuant, algoritmo RRF, CTEs recursivas e ciclo de vida do cache. |
 | 🤖 [**`AGENT_INTEGRATION_GUIDE.md`**](docs/AGENT_INTEGRATION_GUIDE.md) | **Agentes de IA & Integrações** | Como integrar o My-Memory com Cursor, Claude Code, Copilot e Antigravity via MCP e regras `AGENTS.md`. |
-| 🏛 [**`docs/adr/`**](docs/adr/README.md) | **Decisões de Engenharia** | 60 Registros de Decisão de Arquitetura (ADRs) documentados no formato padrão MADR (o slot 052 está reservado e vazio). |
+| 🏛 [**`docs/adr/`**](docs/adr/README.md) | **Decisões de Engenharia** | 67 Registros de Decisão de Arquitetura (ADRs) documentados no formato padrão MADR (o slot 052 está reservado e vazio). |
+| 🖥️ [**`viewer/README.md`**](viewer/README.md) | **Engenheiros de Frontend** | Arquitetura da SPA React 19/Vite 8, rotas TanStack, integração HTTP/SSE com MCP e quality gates. |
 | 🧠 [**`docs/concepts/architecture.md`**](docs/concepts/architecture.md) | **Engenheiros** | Stub conceitual: visão arquitetural consolidada (camadas, decisões centrais, ADRs relacionados). |
 | 🧪 [**`docs/BENCHMARKS.md`**](docs/BENCHMARKS.md) | **Engenheiros de Performance** | Metodologia, resultados consolidados e como reproduzir benchmarks (TurboQuant, RRF, indexação, grafo). |
 | 🔗 [**`docs/REFERENCES.md`**](docs/REFERENCES.md) | **Pesquisadores & Curiosos** | Projetos de referência (CodeGraph, Cursor, etc.) e matriz de refinamento arquitetural. |
@@ -256,10 +270,10 @@ Para mergulhar nos detalhes operacionais, matemáticos e de integração, consul
 
 | Doc | Descrição |
 | :--- | :--- |
-| 🤝 [[CONTRIBUTING|CONTRIBUTING.md]] | Como contribuir (Conventional Commits, testes, PR workflow). |
-| 📜 [[CODE_OF_CONDUCT|CODE_OF_CONDUCT.md]] | Pacto de convivência da comunidade. |
-| 🛡 [[SECURITY|SECURITY.md]] | Política de reporte e versões suportadas. |
-| 📄 [[LICENSE|LICENSE]] | Licença MIT. |
+| 🤝 [CONTRIBUTING.md](CONTRIBUTING.md) | Como contribuir (Conventional Commits, testes, PR workflow). |
+| 📜 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Pacto de convivência da comunidade. |
+| 🛡 [SECURITY.md](SECURITY.md) | Política de reporte e versões suportadas. |
+| 📄 [LICENSE](LICENSE) | Licença MIT. |
 
 ---
 
@@ -268,24 +282,25 @@ Para mergulhar nos detalhes operacionais, matemáticos e de integração, consul
 Quando executado como servidor MCP (`mem mcp`), o My-Memory disponibiliza 26 ferramentas para o ecossistema de IA:
 
 > [!tip]
-> **Duas camadas na mesma resposta.** As catorze ferramentas de leitura devolvem, além do
+> **Duas camadas na mesma resposta.** Dezesseis ferramentas devolvem, além do
 > texto legível, o campo **`structuredContent`** — o payload estruturado definido pelo
-> MCP spec 2025-06-18. O texto serve ao humano e ao LLM; o `structuredContent` serve ao
-> cliente de máquina, que valida o JSON em vez de raspar texto. A forma do payload é o
-> **JSON tags do tipo Go** (`internal/mcp/handlers.go`), que é a fonte da verdade.
+> MCP spec 2025-06-18 (ADR-060, ADR-067). O texto serve ao humano e ao LLM; o `structuredContent` serve ao
+> cliente de máquina, que valida o JSON em vez de raspar texto. A forma do payload segue as
+> **JSON tags do tipo Go** (`internal/mcp/handlers.go`), com normalização anti-null garantindo arrays vazios.
 > Tools que não o preenchem emitem exatamente o mesmo JSON de antes — o campo é omitido
 > quando vazio.
 >
-> Ferramentas com `structuredContent`: `memory_doctor`, `memory_get_hubs`,
+> Ferramentas com `structuredContent` (16): `memory_doctor`, `memory_get_hubs`,
 > `memory_get_clusters`, `memory_get_insights`, `memory_get_drift`,
 > `memory_list_files`, `memory_read_note`, `memory_note_outline`,
 > `memory_file_metadata`, `memory_visualize_graph`, `memory_get_tags`,
-> `memory_get_tag`, `memory_code_search` e `memory_code_neighbors`.
+> `memory_get_tag`, `memory_code_search`, `memory_code_neighbors`,
+> `memory_get_impact` e `memory_find_path`.
 
 - `memory_search`: Busca híbrida (RRF) unificando FTS, vetores e grafo com decaimento temporal opcional, que ordena por **tempo de edição** do arquivo (ADR-057). Aceita `include_code: true` (default `false`) para que os símbolos de `code_symbols` participem do fan-in RRF como fonte lexical real (com boost CA-05 em `qualified_name`) — sem a flag, o ranking é **idêntico** ao de antes; e `tag` (ADR-055) para filtrar por tag do Obsidian — a tag e as descendentes.
 - `memory_get_neighbors`: Expansão recursiva de nós e dependências conectadas via SQL recursivo (CTEs) com marcação `is_federated: true`.
-- `memory_find_path`: Descoberta do caminho mais curto entre duas notas via BFS bidirecional com pesos epistêmicos.
-- `memory_get_impact`: Análise de raio de destruição (*Blast Radius*) e dependentes reversos com risk scoring.
+- `memory_find_path`: Descoberta do caminho mais curto entre duas notas via BFS bidirecional com pesos epistêmicos (emite `structuredContent` tipado; ADR-067).
+- `memory_get_impact`: Análise de raio de destruição (*Blast Radius*) e dependentes reversos com risk scoring (emite `structuredContent` tipado; ADR-067).
 - `memory_get_clusters`: Detecção de comunidades e módulos temáticos via LPA ponderado e modularidade Q.
 - `memory_get_hubs`: Identificação de God Nodes e nós líderes por grau ou PageRank ponderado.
 - `memory_get_insights`: Métricas globais da topologia da base de conhecimento (densidade, componentes, isolados).
@@ -299,8 +314,8 @@ Quando executado como servidor MCP (`mem mcp`), o My-Memory disponibiliza 26 fer
 - `memory_get_tag` *(ADR-055)*: Consulta uma tag e devolve a contagem e a lista das notas que a carregam — casa a tag **e as descendentes**, como o `tag:` do Obsidian.
 - `memory_reconcile`: Reconciliação do vault com o índice PostgreSQL sem reindexar — remove só documentos cujo arquivo sumiu do disco (`dry_run` por padrão, aborta se o vault não existir ou se a varredura do disco retornar 0 arquivos).
 - `memory_get_drift`: Auditoria de desvio semântico e divergência entre código e documentação.
-- `memory_write_note`: Criação de notas atômicas estruturadas com sincronização e indexação instantâneas.
-- `memory_append_section`: Adição atômica de seções a notas existentes com auto-linking e parsing.
+- `memory_write_note` *(ADR-018, ADR-044)*: Criação de notas atômicas estruturadas com sincronização e indexação instantâneas. Suporta controle de concorrência otimista (`if_match`) rejeitando divergências com 409 Conflict e outbox transacional de eventos (`memory.committed` / `conflict.detected`).
+- `memory_append_section` *(ADR-018, ADR-044)*: Adição atômica de seções a notas existentes com auto-linking, suporte a `if_match` e outbox transacional.
 - `memory_compile_note`: Síntese de fragmentos recuperados (*Compile-not-Retrieve*) para economia de contexto.
 - `memory_pack_context`: Empacotamento de orçamento de contexto de tokens (Tier L0/L1/L2) com subgrafos Mermaid.
 - `memory_visualize_graph`: Exportação de visualizador interativo em HTML/SVG standalone com física de forças. Devolve a **URL servida** do artefato (`http://127.0.0.1:38400/graph/<arquivo>.html`) e o **caminho em disco**; sem transporte HTTP ativo devolve só o caminho, sem erro (ADR-059, ADR-060).
@@ -315,28 +330,31 @@ Quando executado como servidor MCP (`mem mcp`), o My-Memory disponibiliza 26 fer
 
 ```text
 my-memory/
-├── cmd/mem/            # Ponto de entrada CLI (init, index, search, inspect, impact, drift, mcp, etc.)
+├── cmd/mem/            # Ponto de entrada CLI (init, index, search, inspect, impact, drift, note, mcp, etc.)
 ├── internal/
 │   ├── autowire/       # Injeção e sugestão automática de wikilinks em Markdown
 │   ├── canvas/         # Conversor e exportador para formato JSON Canvas 1.0 (.canvas)
 │   ├── codeast/        # Parser de código em Go puro (stdlib), arestas estruturais, cache SHA-256/ast_hash e sub-grafo de código (ADR-061)
-│   ├── compiler/       # Compilador semântico de contexto e síntese sob demanda
+│   ├── compiler/       # Compilador semântico de contexto, síntese sob demanda e sync engine com writer atômico
 │   ├── config/         # Configuração declarativa, descoberta de vault e variáveis de ambiente
 │   ├── db/             # Schemas SQLite, virtual tables sqlite-vec e queries recursivas CTE
 │   ├── deeplink/       # Integração e deep linking com editores (VS Code, Cursor, Obsidian)
 │   ├── drift/          # Análise de divergência semântica e staleness entre git e documentação
 │   ├── embedder/       # Provider embutido ONNX (paraphrase-multilingual-MiniLM-L12-v2, 384d) e resolução do embedder
+│   ├── event_runtime/  # Runtime canônico de eventos, envelope padronizado e outbox transacional (ADR-043)
 │   ├── federation/     # Federação multirrepositório, RRF e resolução de URIs canônicas memory://
 │   ├── graph/          # Algoritmos de grafo (LPA, modularidade Q, PageRank, Blast Radius, Inspector)
-│   ├── graphview/      # Visualizador interativo HTML/SVG standalone com física de forças
-│   ├── mcp/            # Servidor Model Context Protocol com 26 tools (stdio + HTTP/SSE) e serving estático da viewer
+│   ├── graphview/      # Visualizadores de grafo HTML/SVG clássico e vis-network 10.1.2 vendorizado (ADR-058)
+│   ├── mcp/            # Servidor Model Context Protocol com 26 tools (stdio + HTTP/SSE) e serving estático da viewer (ADR-059/067)
 │   ├── parser/         # Extração de wikilinks, tags, metadados e chunking
+│   ├── policy/         # Motor declarativo de regras de acesso e políticas operacionais (ADR-042/ADR-044)
 │   ├── repo/           # Scanner de arquivos do repositório respeitando escopo e gitignore
 │   ├── staleness/      # Rastreamento de desatualização temporal de notas e links quebrados
 │   ├── store/          # Camada de armazenamento unificada e suporte a PostgreSQL com pgvector
 │   ├── turboquant/     # Rotações ortogonais de Householder e quantização de 4-bit
-│   └── watcher/        # File watcher em segundo plano com debouncing inteligente
-├── docs/               # Documentação técnica detalhada e 60 ADRs
+│   ├── watcher/        # File watcher em segundo plano com debouncing inteligente
+│   └── writer/         # Memory writer atômico, outbox transacional, precondição de revisão e projeções (ADR-044)
+├── docs/               # Documentação técnica detalhada e 67 ADRs
 ├── viewer/             # SPA do painel de métricas (React 19 + Vite 8 + TanStack), build estático servido pelo MCP
 ├── COMO_USAR.md        # Manual prático passo a passo para o usuário
 ├── COMO_FUNCIONA.md    # Explicação detalhada da arquitetura e funcionamento interno
@@ -348,7 +366,7 @@ my-memory/
 
 ## 🧪 Validação e Testes
 
-O My-Memory conta com cobertura de testes unitários e de integração em todos os 25 pacotes Go:
+O My-Memory conta com cobertura de testes unitários e de integração em todos os mais de 28 pacotes Go:
 
 ```bash
 # Executar todos os testes do repositório
