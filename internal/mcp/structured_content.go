@@ -90,6 +90,21 @@ func normalizeStructuredContent(structured any) any {
 		normalized.Edges = nonNilSlice(payload.Edges)
 		return &normalized
 
+	case VisualizeGraphResult:
+		normalized := payload
+		normalized.Nodes = nonNilSlice(payload.Nodes)
+		normalized.Edges = nonNilSlice(payload.Edges)
+		return normalized
+
+	case *VisualizeGraphResult:
+		if payload == nil {
+			return payload
+		}
+		normalized := *payload
+		normalized.Nodes = nonNilSlice(payload.Nodes)
+		normalized.Edges = nonNilSlice(payload.Edges)
+		return &normalized
+
 	default:
 		return structured
 	}

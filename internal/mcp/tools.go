@@ -395,7 +395,7 @@ var (
 
 	ToolMemoryVisualizeGraph = Tool{
 		Name:        "memory_visualize_graph",
-		Description: "Exporta uma visualização interativa do grafo da memória para uma página HTML standalone com física de forças, busca e PageRank",
+		Description: "Exporta os dados estruturados do grafo da memória para visualização interativa na SPA da viewer ou exportação JSON",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -409,7 +409,7 @@ var (
 				},
 				"output_path": map[string]any{
 					"type":        "string",
-					"description": "Nome do arquivo HTML de saída, gravado no diretório de artefatos servidos (padrão: graph.html ou graph_<nota>.html)",
+					"description": "Caminho ou nome do arquivo JSON de saída para exportação local (opcional)",
 				},
 				"repository": map[string]any{
 					"type":        "string",

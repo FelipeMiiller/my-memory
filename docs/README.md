@@ -82,7 +82,7 @@ Decisões registradas no formato padronizado **MADR**:
 * **[`ADR-055`](adr/055-semantica-de-tag-consultavel-sem-nos-mortos.md)** — Semântica de tag consultável sem nós mortos — *Aceito — Implementado* (a tabela `document_tags` e a superfície `mem tags` / `mem tag` / `mem search --tag` + as tools MCP `memory_get_tags` / `memory_get_tag` existem; ver a [matriz de paridade](OBSIDIAN_PARITY_MATRIX.md))
 * **[`ADR-056`](adr/056-persistencia-de-propriedades-de-frontmatter.md)** — Persistência de propriedades de frontmatter em tabela consultável — *Aceito*
 * **[`ADR-057`](adr/057-mtime-e-metadados-de-arquivo-no-indice.md)** — mtime e metadados de arquivo no índice — *Aceito — Implementado*
-* **[`ADR-058`](adr/058-renderizador-vis-network-vendorizado-sem-build-step.md)** — Renderizador vis-network vendorizado, sem build step e sem CDN — *Accepted*
+* **[`ADR-058`](adr/058-renderizador-vis-network-vendorizado-sem-build-step.md)** — Renderizador vis-network vendorizado, sem build step e sem CDN — *Substituído pela ADR-068*
 * **[`ADR-059`](adr/059-spa-react-vite-em-viewer-servida-pelo-mcp.md)** — SPA React/Vite em `viewer/`, compilada para estático e servida pelo MCP — *Aceito — Emendado pela ADR-060*
 * **[`ADR-060`](adr/060-stack-do-frontend-da-viewer-e-fallback-spa.md)** — Stack do frontend da viewer (TanStack) e a rota de fallback SPA — *Aceito*
 * **[`ADR-061`](adr/061-dois-conceitos-de-memoria-vault-central-e-code-graph.md)** — Dois conceitos de memória — Vault Central (aprendizagem) e Vault de Repositório (code graph) — *Aceito — Implementado* (code graph com backend Go puro, arestas estruturais com provenance, escopo `code:` no config, rota `/code` na viewer e `mem lesson` no cofre central)
@@ -92,6 +92,7 @@ Decisões registradas no formato padronizado **MADR**:
 * **[`ADR-065`](adr/065-o-caminho-de-limpeza-do-repo-e-inventario-podar-simplificar.md)** — O caminho de limpeza do repo é inventário → podar → simplificar — *Aceito* (o bucket GAP-6..10 é decidido item a item, com medição antes de cada corte)
 * **[`ADR-066`](adr/066-a-identidade-canonica-do-no-no-grafo.md)** — A identidade canônica do nó no grafo é o id do documento — *Aceito — Implementado* (identidade unificada em `documents.id`, resolvedor canônico fuzzy alinhado e reparo do cofre central)
 * **[`ADR-067`](adr/067-mcp-web-viewer-fallback-structured-content-e-protocolo.md)** — MCP Web e Viewer: Regra de Fallback SPA, structuredContent Aditivo e Negociação de Protocolo — *Aceito — Implementado* (barreira de assets no fallback, `structuredContent` em `memory_get_impact`/`memory_find_path` e negociação de protocolo MCP)
+* **[`ADR-068`](adr/068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md)** — Descontinuação de HTML no Go e Centralização da Visualização de Grafo na SPA React — *Aceito — Implementado* (remoção de templates Go e vis-network, visualizador Canvas 2D interativo nativo na rota `/graph` da SPA)
 
 ### Higiene do índice (PostgreSQL)
 

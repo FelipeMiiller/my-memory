@@ -15,8 +15,7 @@ import (
 	"github.com/FelipeMiiller/my-memory/internal/graphview"
 )
 
-// graphArtifactsPath devolve o caminho do artefato dentro da raiz servida,
-// que é onde a tool grava desde a ADR-059.
+// graphArtifactsPath devolve o caminho do artefato dentro da raiz servida
 func graphArtifactsPath(base, name string) string {
 	return filepath.Join(GraphArtifactsDir(base), name)
 }
@@ -33,8 +32,8 @@ func TestMemoryVisualizeGraphTool_List(t *testing.T) {
 	for _, tool := range tools {
 		if tool.Name == "memory_visualize_graph" {
 			found = true
-			if !strings.Contains(tool.Description, "HTML") {
-				t.Errorf("descrição da ferramenta memory_visualize_graph deve mencionar HTML: %s", tool.Description)
+			if !strings.Contains(tool.Description, "grafo") {
+				t.Errorf("descrição da ferramenta memory_visualize_graph deve mencionar grafo: %s", tool.Description)
 			}
 			break
 		}
@@ -77,7 +76,7 @@ func TestMemoryVisualizeGraphTool_Call(t *testing.T) {
 
 	handler := NewMemoryVisualizeGraphHandler(mockFn, tmpDir, nil)
 
-	outFile := "output_graph.html"
+	outFile := "output_graph.json"
 	args := map[string]any{
 		"output_path": outFile,
 		"repository":  "test/mcp",
@@ -106,15 +105,27 @@ func TestMemoryVisualizeGraphTool_Call(t *testing.T) {
 		t.Errorf("texto deve conter métrica de nós: %s", text)
 	}
 
-	// Verifica criação física do arquivo, dentro da raiz servida
+	// Verifica structuredContent com nodes e edges
+	structured, ok := result.StructuredContent.(VisualizeGraphResult)
+	if !ok {
+		t.Fatalf("esperado VisualizeGraphResult, obteve %T", result.StructuredContent)
+	}
+	if len(structured.Nodes) != 2 {
+		t.Errorf("esperado 2 nós no structuredContent, obteve %d", len(structured.Nodes))
+	}
+	if len(structured.Edges) != 1 {
+		t.Errorf("esperado 1 aresta no structuredContent, obteve %d", len(structured.Edges))
+	}
+
+	// Verifica criação física do arquivo JSON dentro da raiz servida
 	targetPath := graphArtifactsPath(tmpDir, outFile)
 	data, err := os.ReadFile(targetPath)
 	if err != nil {
-		t.Fatalf("arquivo HTML gerado não existe no disco: %v", err)
+		t.Fatalf("arquivo JSON gerado não existe no disco: %v", err)
 	}
 
 	if !strings.Contains(string(data), "Grafo de Teste MCP") {
-		t.Errorf("HTML gravado não contém os dados do mock: %s", string(data))
+		t.Errorf("JSON gravado não contém os dados do mock: %s", string(data))
 	}
 }
 
@@ -152,7 +163,7 @@ func TestMemoryVisualizeGraphTool_NilBuilderFallback(t *testing.T) {
 	tmpDir := t.TempDir()
 	handler := NewMemoryVisualizeGraphHandler(nil, tmpDir, nil)
 
-	res, err := handler(context.Background(), json.RawMessage(`{"output_path": "fallback.html"}`))
+	res, err := handler(context.Background(), json.RawMessage(`{"output_path": "fallback.json"}`))
 	if err != nil {
 		t.Fatalf("handler com builder nil não deveria falhar: %v", err)
 	}
@@ -162,36 +173,12 @@ func TestMemoryVisualizeGraphTool_NilBuilderFallback(t *testing.T) {
 		t.Fatal("resultado vazio")
 	}
 
-	if _, err := os.Stat(graphArtifactsPath(tmpDir, "fallback.html")); err != nil {
+	if _, err := os.Stat(graphArtifactsPath(tmpDir, "fallback.json")); err != nil {
 		t.Fatalf("arquivo de fallback não foi criado: %v", err)
 	}
 }
 
-func TestMemoryVisualizeGraphTool_AutoOutputPath(t *testing.T) {
-	tmpDir := t.TempDir()
-	handler := NewMemoryVisualizeGraphHandler(nil, tmpDir, nil)
-
-	args := json.RawMessage(`{"root_node": "concepts/deep/learning.md", "max_depth": 3}`)
-	res, err := handler(context.Background(), args)
-	if err != nil {
-		t.Fatalf("handler falhou: %v", err)
-	}
-
-	result := res.(CallToolResult)
-	text := result.Content[0].Text
-	if !strings.Contains(text, "graph_concepts_deep_learning.html") {
-		t.Errorf("esperado nome sanitizado 'graph_concepts_deep_learning.html' no resultado, obteve: %s", text)
-	}
-
-	expectedFile := graphArtifactsPath(tmpDir, "graph_concepts_deep_learning.html")
-	if _, err := os.Stat(expectedFile); err != nil {
-		t.Fatalf("arquivo esperado %s não foi encontrado no disco", expectedFile)
-	}
-}
-
 func TestMemoryVisualizeGraphTool_ExportError(t *testing.T) {
-	// O diretório de artefatos é criado pela tool; quando a criação falha, a
-	// falha vira mensagem de tool, nunca panic.
 	base := t.TempDir()
 	blocked := filepath.Join(base, ".mymemory", "www", "graph")
 	if err := os.MkdirAll(filepath.Dir(blocked), 0o755); err != nil {
@@ -202,7 +189,7 @@ func TestMemoryVisualizeGraphTool_ExportError(t *testing.T) {
 	}
 
 	handler := NewMemoryVisualizeGraphHandler(nil, base, nil)
-	_, err := handler(context.Background(), json.RawMessage(`{}`))
+	_, err := handler(context.Background(), json.RawMessage(`{"output_path": "test.json"}`))
 	if err == nil {
 		t.Fatal("esperava erro quando o diretório de artefatos não pode ser criado")
 	}
@@ -247,40 +234,40 @@ func TestMemoryVisualizeGraphTool_UrlWithActiveTransport(t *testing.T) {
 		return "http://127.0.0.1:38400"
 	})
 
-	res, err := handler(context.Background(), json.RawMessage(`{"output_path": "graph.html"}`))
+	res, err := handler(context.Background(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("handler falhou: %v", err)
 	}
 
 	result := res.(CallToolResult)
 	text := result.Content[0].Text
-	if !strings.Contains(text, "http://127.0.0.1:38400/graph/graph.html") {
+	if !strings.Contains(text, "http://127.0.0.1:38400/graph") {
 		t.Errorf("a URL servida não está no resultado: %s", text)
-	}
-	if !strings.Contains(text, "**Arquivo HTML**") {
-		t.Errorf("o caminho do arquivo não está no resultado: %s", text)
 	}
 
 	structured, ok := result.StructuredContent.(VisualizeGraphResult)
 	if !ok {
 		t.Fatalf("structuredContent inesperado: %T", result.StructuredContent)
 	}
-	if structured.URL != "http://127.0.0.1:38400/graph/graph.html" {
+	if structured.URL != "http://127.0.0.1:38400/graph" {
 		t.Errorf("URL no structuredContent inesperada: %s", structured.URL)
 	}
-	if structured.Path == "" {
-		t.Error("o structuredContent deve trazer o caminho do artefato")
+	if structured.Nodes == nil {
+		t.Error("nodes não deve ser nil")
+	}
+	if structured.Edges == nil {
+		t.Error("edges não deve ser nil")
 	}
 }
 
 func TestMemoryVisualizeGraphTool_NoUrlWithoutTransport(t *testing.T) {
 	tmpDir := t.TempDir()
-	// Sem transporte HTTP, o provedor devolve string vazia.
+	// Sem transporte HTTP, o provedor devolve string vazia
 	handler := NewMemoryVisualizeGraphHandler(nil, tmpDir, func() string {
 		return ""
 	})
 
-	res, err := handler(context.Background(), json.RawMessage(`{"output_path": "graph.html"}`))
+	res, err := handler(context.Background(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("sem transporte HTTP a tool não pode falhar: %v", err)
 	}
@@ -290,9 +277,6 @@ func TestMemoryVisualizeGraphTool_NoUrlWithoutTransport(t *testing.T) {
 	if strings.Contains(text, "URL Servida") {
 		t.Errorf("sem transporte HTTP não deve haver URL no resultado: %s", text)
 	}
-	if !strings.Contains(text, "**Arquivo HTML**") {
-		t.Errorf("o caminho do arquivo deve continuar no resultado: %s", text)
-	}
 
 	structured, ok := result.StructuredContent.(VisualizeGraphResult)
 	if !ok {
@@ -300,9 +284,6 @@ func TestMemoryVisualizeGraphTool_NoUrlWithoutTransport(t *testing.T) {
 	}
 	if structured.URL != "" {
 		t.Errorf("sem transporte HTTP o structuredContent não deve ter url: %s", structured.URL)
-	}
-	if structured.Path == "" {
-		t.Error("o structuredContent deve trazer o caminho do artefato")
 	}
 }
 
@@ -335,7 +316,7 @@ func TestMemoryVisualizeGraphTool_UrlUsesRealListenerPort(t *testing.T) {
 	}, base)
 
 	handler := srv.toolHandlers[ToolMemoryVisualizeGraph.Name]
-	res, err := handler(context.Background(), json.RawMessage(`{"output_path": "graph.html"}`))
+	res, err := handler(context.Background(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("handler falhou: %v", err)
 	}
@@ -346,7 +327,7 @@ func TestMemoryVisualizeGraphTool_UrlUsesRealListenerPort(t *testing.T) {
 		t.Fatalf("structuredContent inesperado: %T", result.StructuredContent)
 	}
 
-	expected := "http://127.0.0.1:" + strconv.Itoa(port) + "/graph/graph.html"
+	expected := "http://127.0.0.1:" + strconv.Itoa(port) + "/graph"
 	if structured.URL != expected {
 		t.Errorf("URL inesperada: %s (esperado %s)", structured.URL, expected)
 	}

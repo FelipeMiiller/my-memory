@@ -54,7 +54,7 @@ O viewer do **My-Memory** é uma SPA estática projetada com foco em performance
 A rota [`/graph`](src/routes/graph.tsx) centraliza toda a exploração do grafo de conhecimento:
 * **Métricas Estruturais & Hubs**: Identificação de God Nodes e líderes por grau e **PageRank Ponderado** ([ADR-014](../docs/adr/014-centralidade-de-grafo-e-pagerank-ponderado.md)).
 * **Comunidades & Modularidade**: Agrupamento temático via **Label Propagation Algorithm (LPA)** com cálculo de modularidade $Q$ ([ADR-022](../docs/adr/022-deteccao-de-comunidades-e-clusters-tematicos.md)) e análise de conexões latentes.
-* **Visualizador Interativo Integrado**: O botão *"Abrir grafo interativo"* invoca a tool `memory_visualize_graph` e abre diretamente o artefato visual em nova aba (`http://<host>:<porta>/graph/<arquivo>.html`), renderizado com física ForceAtlas2 vendorizada offline ([ADR-058](../docs/adr/058-renderizador-vis-network-vendorizado-sem-build-step.md), [ADR-059](../docs/adr/059-spa-react-vite-em-viewer-servida-pelo-mcp.md)).
+* **Visualizador Interativo Integrado ([ADR-068](../docs/adr/068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md))**: Renderização nativa na rota `/graph` através do componente `<GraphCanvas />` com Canvas 2D e simulação de física de forças (repulsão, atração, gravidade, amortecimento), zoom, pan, arraste de nós, tooltips informativas com PageRank/grau e filtro de busca em tempo real, sem dependências externas adicionais e preservando o teto de 160 kB gzip.
 
 ---
 

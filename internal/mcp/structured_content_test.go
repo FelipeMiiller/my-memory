@@ -222,7 +222,7 @@ func TestMemoryVisualizeGraphTool_StructuredContentHasURLAndPath(t *testing.T) {
 		t.Fatalf("falha ao serializar o payload: %v", err)
 	}
 
-	if !strings.Contains(string(payload), `"url":"http://127.0.0.1:38400/graph/graph.html"`) {
+	if !strings.Contains(string(payload), `"url":"http://127.0.0.1:38400/graph"`) {
 		t.Errorf("o payload não traz a url servida: %s", payload)
 	}
 	if !strings.Contains(string(payload), `"path":`) {
@@ -254,6 +254,7 @@ func TestStructuredContentNeverEmitsNullArrays(t *testing.T) {
 		{"clusters", graph.CommunityResult{}, []string{`"communities":[]`}},
 		{"impact", &graph.ImpactResult{TargetNode: "doc.md"}, []string{`"nodes":[]`, `"affected_clusters":[]`}},
 		{"path", &graph.PathResult{Source: "A", Target: "B"}, []string{`"nodes":[]`, `"edges":[]`}},
+		{"visualize_graph", &VisualizeGraphResult{}, []string{`"nodes":[]`, `"edges":[]`}},
 	}
 
 	for _, tc := range cases {

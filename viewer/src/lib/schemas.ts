@@ -556,28 +556,90 @@ export const pathSchema: MiniSchema<PathResult> = z.object({
 /* memory_visualize_graph — mcp.VisualizeGraphResult (internal/mcp/visualizer_handlers.go) */
 /* -------------------------------------------------------------------------- */
 
+/** graphview.Node (internal/graphview/model.go) */
+export interface GraphViewNode {
+  id: string
+  title: string
+  type: string
+  tags?: string[]
+  pagerank?: number
+  in_degree?: number
+  out_degree?: number
+  radius?: number
+  color?: string
+  is_root?: boolean
+  is_hub?: boolean
+  community_id?: number
+  community_label?: string
+  community_color?: string
+}
+
+/** graphview.Edge (internal/graphview/model.go) */
+export interface GraphViewEdge {
+  source: string
+  target: string
+  relation: string
+  epistemic_status?: string
+  weight?: number
+  color?: string
+}
+
 /**
- * mcp.VisualizeGraphResult
- * {url?, path, total_nodes, total_edges, hub_count, density}
+ * mcp.VisualizeGraphResult (ADR-068)
+ * {url?, path?, total_nodes, total_edges, hub_count, density, nodes?, edges?}
  *
- * `url` só existe quando o transporte HTTP está ativo (ADR-059 D-5).
+ * `url` aponta para a rota da SPA (/graph) quando o transporte HTTP está ativo.
  */
 export interface VisualizeGraphResult {
   url?: string
-  path: string
+  path?: string
   total_nodes: number
   total_edges: number
   hub_count: number
   density: number
+  nodes?: GraphViewNode[]
+  edges?: GraphViewEdge[]
 }
 
 export const visualizeGraphSchema: MiniSchema<VisualizeGraphResult> = z.object({
   url: z.optional(z.string()),
-  path: z.string(),
+  path: z.optional(z.string()),
   total_nodes: z.number(),
   total_edges: z.number(),
   hub_count: z.number(),
   density: z.number(),
+  nodes: z.optional(
+    z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        type: z.string(),
+        tags: z.optional(z.array(z.string())),
+        pagerank: z.optional(z.number()),
+        in_degree: z.optional(z.number()),
+        out_degree: z.optional(z.number()),
+        radius: z.optional(z.number()),
+        color: z.optional(z.string()),
+        is_root: z.optional(z.boolean()),
+        is_hub: z.optional(z.boolean()),
+        community_id: z.optional(z.number()),
+        community_label: z.optional(z.string()),
+        community_color: z.optional(z.string()),
+      })
+    )
+  ),
+  edges: z.optional(
+    z.array(
+      z.object({
+        source: z.string(),
+        target: z.string(),
+        relation: z.string(),
+        epistemic_status: z.optional(z.string()),
+        weight: z.optional(z.number()),
+        color: z.optional(z.string()),
+      })
+    )
+  ),
 })
 
 /* -------------------------------------------------------------------------- */

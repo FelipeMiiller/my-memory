@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -16,9 +17,11 @@ import (
 
 // openBrowser abre um arquivo ou URL no navegador padrão do sistema operacional
 func openBrowser(target string) error {
-	absPath, err := filepath.Abs(target)
-	if err == nil {
-		target = absPath
+	if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
+		absPath, err := filepath.Abs(target)
+		if err == nil {
+			target = absPath
+		}
 	}
 
 	var cmd *exec.Cmd
@@ -34,7 +37,7 @@ func openBrowser(target string) error {
 	return cmd.Start()
 }
 
-// runGraphCLI gerencia os subcomandos 'mem graph view' e 'mem graph export'
+// runGraphCLI gerencia os subcomandos 'mem graph view' e 'mem graph export' (ADR-068)
 func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	action := "view"
 	var flagArgs []string
@@ -49,9 +52,9 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	graphCmd := flag.NewFlagSet("graph", flag.ExitOnError)
 	rootNode := graphCmd.String("root", "", "Nota raiz para isolar um subgrafo local (se omitido, exporta o grafo completo)")
 	depth := graphCmd.Int("depth", 2, "Profundidade máxima de travessia para subgrafos focados (padrão: 2)")
-	engine := graphCmd.String("engine", "default", "Motor de renderização do grafo: 'default' ou 'vis' (ADR-058)")
-	outFile := graphCmd.String("out", "", "Caminho do arquivo HTML de saída (padrão: graph.html)")
-	open := graphCmd.Bool("open", action == "view", "Abre automaticamente o arquivo gerado no navegador padrão")
+	engine := graphCmd.String("engine", "react", "Motor de visualização: centralizado na SPA React (ADR-068)")
+	outFile := graphCmd.String("out", "", "Caminho do arquivo JSON de saída (padrão: graph.json)")
+	open := graphCmd.Bool("open", action == "view", "Abre automaticamente o visualizador interativo na SPA React no navegador padrão")
 	dbPath := graphCmd.String("db", "", "Caminho do arquivo de banco SQLite")
 	pgURL := graphCmd.String("postgres", "", "URL de conexão PostgreSQL (com pgvector)")
 	storage := graphCmd.String("storage", "", "Força engine: 'sqlite' ou 'postgres'. Default = auto-detect (ADR-040)")
@@ -62,8 +65,8 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	}
 
 	engineVal := strings.ToLower(strings.TrimSpace(*engine))
-	if engineVal != "default" && engineVal != "vis" {
-		return fmt.Errorf("engine inválido %q: use \"default\" ou \"vis\"", *engine)
+	if engineVal != "react" && engineVal != "default" && engineVal != "vis" {
+		return fmt.Errorf("engine inválido %q: use \"react\", \"default\" ou \"vis\"", *engine)
 	}
 
 	cfg := resolveConfig()
@@ -80,13 +83,13 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 			safe := strings.ReplaceAll(*rootNode, "/", "_")
 			safe = strings.ReplaceAll(safe, "\\", "_")
 			safe = strings.TrimSuffix(safe, ".md")
-			outputPath = fmt.Sprintf("graph_%s.html", safe)
+			outputPath = fmt.Sprintf("graph_%s.json", safe)
 		} else {
-			outputPath = "graph.html"
+			outputPath = "graph.json"
 		}
 	}
 
-	fmt.Printf("🌐 Construindo visualização interativa do grafo (raiz: %q, profundidade: %d)...\n", *rootNode, *depth)
+	fmt.Printf("🌐 Construindo visualização estruturada do grafo (raiz: %q, profundidade: %d)...\n", *rootNode, *depth)
 
 	var gv *graphview.GraphView
 	if resolvedPG != "" {
@@ -114,27 +117,35 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		}
 	}
 
-	if engineVal == "vis" {
-		if err := graphview.ExportVis(gv, outputPath); err != nil {
-			return fmt.Errorf("falha ao salvar arquivo HTML do grafo (vis-network): %w", err)
-		}
-	} else {
-		if err := graphview.ExportHTML(gv, outputPath); err != nil {
-			return fmt.Errorf("falha ao salvar arquivo HTML do grafo: %w", err)
+	// Salva em JSON se for subcomando export ou se out tiver sido explicitamente passado
+	if action == "export" || *outFile != "" {
+		if err := graphview.ExportJSON(gv, outputPath); err != nil {
+			return fmt.Errorf("falha ao salvar arquivo JSON do grafo: %w", err)
 		}
 	}
 
 	absOutput, _ := filepath.Abs(outputPath)
-	fmt.Println("✔ Grafo interativo gerado com sucesso!")
-	fmt.Printf("   Arquivo:    %s\n", absOutput)
-	fmt.Printf("   Nós:        %d\n", gv.Stats.TotalNodes)
-	fmt.Printf("   Arestas:    %d\n", gv.Stats.TotalEdges)
-	fmt.Printf("   Hubs:       %d\n", gv.Stats.HubCount)
-	fmt.Printf("   Densidade:  %.4f\n", gv.Stats.Density)
+	fmt.Println("✔ Grafo estruturado processado com sucesso!")
+	if action == "export" || *outFile != "" {
+		fmt.Printf("   Arquivo JSON: %s\n", absOutput)
+	}
+	fmt.Printf("   Nós:          %d\n", gv.Stats.TotalNodes)
+	fmt.Printf("   Arestas:      %d\n", gv.Stats.TotalEdges)
+	fmt.Printf("   Hubs:         %d\n", gv.Stats.HubCount)
+	fmt.Printf("   Densidade:    %.4f\n", gv.Stats.Density)
+
+	// URL da visualização na SPA React (ADR-059, ADR-060, ADR-068)
+	targetURL := "http://127.0.0.1:8080/graph"
+	if *rootNode != "" {
+		targetURL += "?root=" + url.QueryEscape(*rootNode)
+	}
 
 	if *open {
-		fmt.Printf("🚀 Abrindo no navegador padrão...\n")
-		_ = openBrowser(absOutput)
+		fmt.Printf("🚀 Abrindo visualização interativa na SPA React (%s)...\n", targetURL)
+		_ = openBrowser(targetURL)
+	} else if action == "view" {
+		fmt.Printf("💡 Para visualizar interativamente no navegador, acesse: %s\n", targetURL)
+		fmt.Println("   (Certifique-se de que o servidor MCP está em execução com 'mem mcp')")
 	}
 
 	return nil

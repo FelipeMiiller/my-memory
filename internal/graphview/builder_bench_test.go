@@ -1,6 +1,7 @@
 package graphview
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 )
@@ -63,8 +64,8 @@ func BenchmarkBuildGraphView_Large(b *testing.B) {
 	}
 }
 
-// BenchmarkRenderHTML mede o custo de renderizar o template standalone (cobre A1 — encoding correctness)
-func BenchmarkRenderHTML(b *testing.B) {
+// BenchmarkExportJSON mede o custo de serializar o GraphView para JSON formatado (cobre encoding correctness)
+func BenchmarkExportJSON(b *testing.B) {
 	gv := &GraphView{
 		Title:      "Grafo de Memória [bench] — Português: Memória, Síntese, Usuário",
 		Repository: "bench-repo",
@@ -84,9 +85,9 @@ func BenchmarkRenderHTML(b *testing.B) {
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := RenderHTML(gv)
+		_, err := json.Marshal(gv)
 		if err != nil {
-			b.Fatalf("RenderHTML: %v", err)
+			b.Fatalf("Marshal: %v", err)
 		}
 	}
 }

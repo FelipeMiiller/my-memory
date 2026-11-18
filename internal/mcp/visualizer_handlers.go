@@ -15,80 +15,43 @@ import (
 // GraphViewFunc define a assinatura para construção do grafo visual
 type GraphViewFunc func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error)
 
-// VisualizeGraphResult é o structuredContent de memory_visualize_graph.
+// VisualizeGraphResult é o structuredContent de memory_visualize_graph (ADR-068).
 //
-// structuredContent: {url?: string, path: string, total_nodes: number, total_edges: number, hub_count: number, density: number}
-//
-// O campo "url" existe apenas quando o transporte HTTP está ativo: sem ele,
-// a tool devolve só o caminho, sem erro (ADR-059 D-5).
+// structuredContent: {url?: string, path?: string, total_nodes: number, total_edges: number, hub_count: number, density: number, nodes: Node[], edges: Edge[]}
 type VisualizeGraphResult struct {
-	URL        string  `json:"url,omitempty"`
-	Path       string  `json:"path"`
-	TotalNodes int     `json:"total_nodes"`
-	TotalEdges int     `json:"total_edges"`
-	HubCount   int     `json:"hub_count"`
-	Density    float64 `json:"density"`
+	URL        string           `json:"url,omitempty"`
+	Path       string           `json:"path,omitempty"`
+	TotalNodes int              `json:"total_nodes"`
+	TotalEdges int              `json:"total_edges"`
+	HubCount   int              `json:"hub_count"`
+	Density    float64          `json:"density"`
+	Nodes      []graphview.Node `json:"nodes"`
+	Edges      []graphview.Edge `json:"edges"`
 }
 
-// NewMemoryVisualizeGraphHandler cria o handler MCP para a ferramenta memory_visualize_graph
-//
-// baseURL é o provedor do endereço base do transporte HTTP ("http://host:port").
-// Quando devolve string vazia — modo stdio, sem transporte HTTP — a ferramenta
-// devolve apenas o caminho do arquivo, sem erro (ADR-059 D-5 e nota 4).
+// NewMemoryVisualizeGraphHandler instancia o handler da ferramenta memory_visualize_graph.
 func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, baseURL func() string) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var rawMap map[string]json.RawMessage
-		if len(args) > 0 {
-			if err := json.Unmarshal(args, &rawMap); err != nil {
-				return nil, NewError(CodeInvalidParams, "Formato JSON de argumentos inválido", err.Error())
-			}
+		if err := json.Unmarshal(args, &rawMap); err != nil {
+			return nil, NewError(CodeInvalidParams, "Parâmetros inválidos para memory_visualize_graph", err.Error())
 		}
 
-		var rootNode string
+		var rootNode, outputPath, repo string
+		maxDepth := 2
+
 		if rawRoot, ok := rawMap["root_node"]; ok {
 			_ = json.Unmarshal(rawRoot, &rootNode)
 		}
-
-		maxDepth := 2
 		if rawDepth, ok := rawMap["max_depth"]; ok {
-			var d int
-			if err := json.Unmarshal(rawDepth, &d); err == nil && d > 0 {
-				maxDepth = d
-			}
+			_ = json.Unmarshal(rawDepth, &maxDepth)
 		}
-
-		var outputPath string
 		if rawOut, ok := rawMap["output_path"]; ok {
 			_ = json.Unmarshal(rawOut, &outputPath)
 		}
-
-		var repo string
 		if rawRepo, ok := rawMap["repository"]; ok {
 			_ = json.Unmarshal(rawRepo, &repo)
 		}
-
-		// Nome do artefato. Um output_path explícito define o nome do arquivo;
-		// a escrita sempre acontece dentro da raiz servida, que é a única área
-		// publicada pelo transporte HTTP.
-		fileName := "graph.html"
-		switch {
-		case outputPath != "":
-			fileName = artifactFileName(outputPath)
-		case rootNode != "":
-			safe := strings.ReplaceAll(rootNode, "/", "_")
-			safe = strings.ReplaceAll(safe, "\\", "_")
-			safe = strings.TrimSuffix(safe, ".md")
-			fileName = fmt.Sprintf("graph_%s.html", safe)
-		}
-
-		// O diretório é criado aqui porque graphview.ExportHTML usa os.WriteFile
-		// sem os.MkdirAll, e a falha precisa virar mensagem, não panic
-		// (ADR-059 D-6).
-		graphDir := GraphArtifactsDir(defaultRoot)
-		if err := os.MkdirAll(graphDir, 0o755); err != nil {
-			return nil, NewError(CodeInternalError, "Falha ao preparar o diretório de artefatos do grafo", err.Error())
-		}
-		outputPath = filepath.Join(graphDir, fileName)
 
 		var gv *graphview.GraphView
 		var err error
@@ -103,26 +66,39 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 			gv = graphview.BuildGraphView(nil, nil, rootNode, maxDepth, repo)
 		}
 
-		if err := graphview.ExportHTML(gv, outputPath); err != nil {
-			return nil, NewError(CodeInternalError, "Falha ao exportar página HTML do grafo", err.Error())
+		// Se outputPath for explicitamente solicitado, salva em JSON
+		var savedPath string
+		if outputPath != "" {
+			graphDir := GraphArtifactsDir(defaultRoot)
+			if err := os.MkdirAll(graphDir, 0o755); err != nil {
+				return nil, NewError(CodeInternalError, "Falha ao preparar o diretório de artefatos do grafo", err.Error())
+			}
+			fileName := artifactFileName(outputPath)
+			savedPath = filepath.Join(graphDir, fileName)
+			if err := graphview.ExportJSON(gv, savedPath); err != nil {
+				return nil, NewError(CodeInternalError, "Falha ao exportar dados JSON do grafo", err.Error())
+			}
 		}
 
-		absPath, _ := filepath.Abs(outputPath)
-
-		// A URL usa o host e a porta que o transporte realmente vinculou — nunca
-		// um valor fixo (ADR-059 D-5).
+		// A URL aponta para a rota da SPA React (/graph) servida pelo transporte HTTP (ADR-059, ADR-068)
 		servedURL := ""
 		if baseURL != nil {
 			if b := strings.TrimRight(baseURL(), "/"); b != "" {
-				servedURL = b + "/graph/" + url.PathEscape(fileName)
+				servedURL = b + "/graph"
+				if rootNode != "" {
+					servedURL += "?root=" + url.QueryEscape(rootNode)
+				}
 			}
 		}
 
 		var sb strings.Builder
-		sb.WriteString("### 🌐 Visualização Interativa do Grafo Gerada com Sucesso\n\n")
-		sb.WriteString(fmt.Sprintf("- **Arquivo HTML**: `%s`\n", absPath))
+		sb.WriteString("### 🌐 Visualização Interativa do Grafo (SPA React)\n\n")
 		if servedURL != "" {
 			sb.WriteString(fmt.Sprintf("- **URL Servida**: %s\n", servedURL))
+		}
+		if savedPath != "" {
+			absPath, _ := filepath.Abs(savedPath)
+			sb.WriteString(fmt.Sprintf("- **Arquivo JSON**: `%s`\n", absPath))
 		}
 		sb.WriteString(fmt.Sprintf("- **Total de Nós**: %d\n", gv.Stats.TotalNodes))
 		sb.WriteString(fmt.Sprintf("- **Total de Arestas**: %d\n", gv.Stats.TotalEdges))
@@ -131,32 +107,44 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 		if rootNode != "" {
 			sb.WriteString(fmt.Sprintf("- **Nó Raiz Focado**: `%s` (Profundidade: %d)\n", rootNode, maxDepth))
 		}
-		sb.WriteString("\n*Abra o arquivo acima em qualquer navegador web para explorar a topologia de conexões, com simulação de física de forças, busca em tempo real, filtros por tipo e painel de detalhes.*")
+		sb.WriteString("\n*Os dados do grafo são renderizados interativamente diretamente na SPA React com física de forças, busca em tempo real e filtros.*")
+
+		nodes := gv.Nodes
+		if nodes == nil {
+			nodes = make([]graphview.Node, 0)
+		}
+		edges := gv.Edges
+		if edges == nil {
+			edges = make([]graphview.Edge, 0)
+		}
 
 		structured := VisualizeGraphResult{
-			Path:       absPath,
 			TotalNodes: gv.Stats.TotalNodes,
 			TotalEdges: gv.Stats.TotalEdges,
 			HubCount:   gv.Stats.HubCount,
 			Density:    gv.Stats.Density,
+			Nodes:      nodes,
+			Edges:      edges,
 		}
 		if servedURL != "" {
 			structured.URL = servedURL
+		}
+		if savedPath != "" {
+			absPath, _ := filepath.Abs(savedPath)
+			structured.Path = absPath
 		}
 
 		return NewStructuredResult(sb.String(), structured), nil
 	}
 }
 
-// artifactFileName extrai o nome do arquivo de um output_path pedido,
-// descartando diretórios: o artefato é sempre gravado dentro do diretório de
-// artefatos servidos.
+// artifactFileName extrai o nome do arquivo de um output_path pedido
 func artifactFileName(outputPath string) string {
 	name := filepath.Base(filepath.FromSlash(outputPath))
 	name = strings.ReplaceAll(name, "\\", "_")
 	name = strings.ReplaceAll(name, "/", "_")
 	if name == "" || name == "." || name == ".." {
-		return "graph.html"
+		return "graph.json"
 	}
 	return name
 }

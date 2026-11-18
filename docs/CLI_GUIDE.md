@@ -635,32 +635,29 @@ Exibe a versão do executável, hash Git do commit, data de compilação, versã
 
 ---
 
-### 16. `mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.html>] [--engine <default|vis>] [--open]`
-Gera e abre no navegador uma visualização interativa do grafo da memória do repositório, em uma página HTML/SVG 100% autocontida (Zero-CDN) com simulação de física de forças:
-* **`mem graph view`**: Compila o grafo e abre imediatamente no navegador padrão do sistema.
-* **`mem graph export`**: Compila e grava o arquivo HTML no disco sem abrir o navegador (a menos que `--open` seja passado).
-* **`--engine <default|vis>`** (ADR-058): Seleciona o motor de renderização:
-  - `default`: Renderizador nativo HTML/SVG inline autocontido (Zero-CDN, layout padrão).
-  - `vis`: Renderizador baseado em `vis-network` (10.1.2) vendorizado sem CDN, com física ForceAtlas2, estatísticas de modularidade, detalhe lateral e export do par `g.html` + `vis-network.min.js`.
+### 16. `mem graph [view|export] [--root <nota>] [--depth 2] [--out <saida.json>] [--open]`
+Gera e visualiza o grafo de conhecimento na SPA React ou exporta os dados estruturados em JSON (ADR-068):
+* **`mem graph view`**: Processa a topologia e abre imediatamente o visualizador na SPA React (`http://127.0.0.1:8080/graph`) no navegador padrão.
+* **`mem graph export`**: Exporta os nós, arestas e métricas para um arquivo JSON (`graph.json` ou `-out <arquivo.json>`).
 * **Filtro de Subgrafo**: Use `--root <nota>` e `--depth <N>` para isolar a vizinhança de uma nota específica.
-* **Recursos da Interface**:
+* **Recursos da Interface na SPA**:
+  - Renderização via Canvas 2D nativo com física de forças.
   - Zoom e pan contínuo na tela.
-  - Arraste gravitacional interativo de nós.
-  - Nós dimensionados pela autoridade estrutural calculada via **PageRank**.
-  - Paleta de cores harmoniosa por tipo de nota (`concept`, `decision`, `guide`, `reference`, `synthesis`).
-  - Busca instantânea de notas com atenuação visual de nós não correlacionados.
-  - Painel lateral retrátil com conexões de entrada/saída e botão direto para abrir no Obsidian (`obsidian://open?file=...`).
+  - Arraste gravitacional de nós.
+  - Nós dimensionados por PageRank e agrupados por comunidades.
+  - Busca e filtro em tempo real.
+  - Seleção de nó com botão direto para navegação em notas (`/notes`).
 
 **Exemplos:**
 ```bash
-# Visualizar o grafo global completo no navegador padrão:
+# Visualizar o grafo global na SPA React:
 ./bin/mem.exe graph view
 
 # Visualizar subgrafo centrado em uma decisão arquitetural:
 ./bin/mem.exe graph view --root "decisions/adr-009-busca-hibrida-com-reciprocal-rank-fusion-rrf.md" --depth 2
 
-# Exportar para arquivo específico sem abrir o navegador:
-./bin/mem.exe graph export --out "docs/mapa_conhecimento.html"
+# Exportar grafo estruturado para JSON:
+./bin/mem.exe graph export --out "docs/mapa_conhecimento.json"
 ```
 
 ---

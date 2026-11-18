@@ -1,7 +1,7 @@
 # ADR-020: Visualizador Interativo de Grafo em HTML/SVG Standalone
 
 - **Date**: 2026-09-13
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-068](068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md)
 - **Deciders**: Felipe Miiller, Antigravity
 - **Tags**: graphview, interactive-graph, force-directed, svg, zero-cdn, standalone-html, pagerank, cli, mcp, obsidian
 

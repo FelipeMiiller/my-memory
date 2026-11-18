@@ -1,12 +1,13 @@
+import { useState, useEffect } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { ToolPayload } from "@/components/tool-payload"
+import { GraphCanvas } from "@/components/graph-canvas"
 import {
   DataTable,
   EmptyState,
   ErrorState,
-  KeyValue,
   Loading,
   Panel,
   Stat,
@@ -22,12 +23,11 @@ import {
 } from "@/lib/queries"
 
 /**
- * Grafo: os nós centrais, as comunidades e as conexões latentes.
+ * Grafo: visualização interativa em Canvas 2D, nós centrais, comunidades e conexões latentes.
  *
- * Consome `memory_get_hubs` (degree e pagerank), `memory_get_clusters` e
- * `memory_get_insights`. O grafo interativo não é desenhado aqui: a ADR-060
- * mantém o renderer em `internal/graphview`; a viewer **invoca** a tool e abre
- * a URL servida (ADR-059 D-5).
+ * Centralização na SPA React (ADR-068): a visualização interativa do grafo com física
+ * de forças, pan, zoom, hover tooltip e destaque de nós é renderizada nativamente pelo
+ * componente <GraphCanvas />, consumindo `memory_visualize_graph`.
  */
 export const Route = createFileRoute("/graph")({
   component: GraphRoute,
@@ -35,79 +35,71 @@ export const Route = createFileRoute("/graph")({
 })
 
 function GraphRoute() {
+  const [selectedNode, setSelectedNode] = useState<string | null>(null)
   const degree = useDegreeHubs()
   const pagerank = usePagerankHubs()
   const clusters = useClusters()
   const insights = useInsights()
   const graph = useVisualizeGraph()
 
-  function openInteractiveGraph() {
-    graph.mutate(undefined, {
-      onSuccess: (result) => {
-        const url = result.structured?.url
-        if (url) {
-          window.open(url, "_blank", "noopener,noreferrer")
-        }
-      },
-    })
-  }
+  const { mutate: mutateGraph, data: graphData, isPending: graphPending, isError: graphError } = graph
+
+  // Carrega automaticamente os dados do grafo na montagem inicial
+  useEffect(() => {
+    if (!graphData && !graphPending && !graphError) {
+      mutateGraph(undefined)
+    }
+  }, [graphData, graphPending, graphError, mutateGraph])
 
   return (
     <div className="space-y-4">
       <Panel
         title="Grafo interativo"
-        description="memory_visualize_graph gera o artefato HTML servido pelo MCP."
+        description="Visualização em Canvas 2D nativo com física de forças, busca e comunidades (ADR-068)."
         actions={
           <Button
             type="button"
             size="sm"
             disabled={graph.isPending}
-            onClick={openInteractiveGraph}
+            onClick={() => graph.mutate(undefined)}
           >
-            {graph.isPending ? "Gerando…" : "Abrir grafo interativo"}
+            {graph.isPending ? "Carregando…" : "Recarregar grafo"}
           </Button>
         }
       >
-        {graph.isError ? (
+        {graph.isPending && !graph.data ? (
+          <Loading />
+        ) : graph.isError ? (
           <ErrorState message={graph.error.message} />
-        ) : graph.isSuccess ? (
+        ) : graph.data ? (
           <ToolPayload result={graph.data}>
             {(result) => (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Stat label="Nós" value={result.total_nodes} />
                   <Stat label="Arestas" value={result.total_edges} />
                   <Stat label="Hubs" value={result.hub_count} />
                   <Stat label="Densidade" value={formatScore(result.density)} />
                 </div>
-                <div className="divide-y divide-border">
-                  <KeyValue
-                    label="URL servida"
-                    value={
-                      result.url ? (
-                        <a
-                          href={result.url}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="underline"
-                        >
-                          {result.url}
-                        </a>
-                      ) : (
-                        "não disponível neste transporte"
-                      )
-                    }
-                  />
-                  <KeyValue label="Arquivo" value={result.path} />
-                </div>
+                <GraphCanvas
+                  nodes={result.nodes ?? []}
+                  edges={result.edges ?? []}
+                  selectedNodeId={selectedNode}
+                  onSelectNode={(node) => setSelectedNode(node.id)}
+                  height={560}
+                />
               </div>
             )}
           </ToolPayload>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            Clique em “Abrir grafo interativo” para gerar o artefato e abri-lo
-            numa nova aba.
-          </p>
+          <div className="py-8 text-center">
+            <Button
+              type="button"
+              onClick={() => graph.mutate(undefined)}
+            >
+              Carregar Grafo Interativo
+            </Button>
+          </div>
         )}
       </Panel>
 

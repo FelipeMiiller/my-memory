@@ -263,7 +263,7 @@ Mais detalhes em `docs/CLI_GUIDE.md` seção "Seleção de Storage".
 | `mem hubs` | Lista nós centrais por grau estrutural ou PageRank ponderado. | `mem hubs --algorithm pagerank --top 10` |
 | `mem clusters` | Detecta comunidades conceituais e módulos temáticos via algoritmo LPA. | `mem clusters --json` |
 | `mem insights` | Descobre conexões conceituais inesperadas (alta similaridade sem links diretos). | `mem insights --limit 5` |
-| `mem graph view` | Gera e abre no navegador o visualizador interativo em HTML/SVG do grafo. | `mem graph view --open` |
+| `mem graph view` | Abre no navegador o visualizador interativo de grafo na SPA React (ADR-068). | `mem graph view` |
 | `mem note create` | Cria uma nova nota atômica com frontmatter padronizado e indexação instantânea. | `mem note create concepts/cache.md --title "Cache"` |
 | `mem note append` | Anexa uma seção estruturada a uma nota existente com sincronização atômica. | `mem note append concepts/cache.md --header "Invalidação"` |
 | `mem compile` | Síntese de fragmentos recuperados em uma nota consolidada (*Compile-not-Retrieve*). | `mem compile --topic "autenticação" --out auth.md` |
@@ -351,7 +351,7 @@ As **doze** tools que preenchem o campo:
 | `memory_read_note` | `{path, title, content}` |
 | `memory_note_outline` | `[{level, text}]` |
 | `memory_file_metadata` | `{path, title, size, mtime}` |
-| `memory_visualize_graph` | `{url?, path, total_nodes, total_edges, hub_count, density}` |
+| `memory_visualize_graph` | `{url?, path?, total_nodes, total_edges, hub_count, density, nodes[], edges[]}` (ADR-068) |
 | `memory_get_tags` | `[{tag, key, count, resolved_doc_id?, resolved_title?}]` |
 | `memory_get_tag` | `{tag, key, count, documents[], resolved_doc_id?, resolved_title?}` |
 
@@ -359,15 +359,16 @@ As **doze** tools que preenchem o campo:
 `structuredContent` e **não** raspe o texto. O texto é a camada legível, e
 raspar `content[].text` é parsing frágil que quebra quando a redação muda.
 
-### 7.2 URL servida vs. caminho em disco
+### 7.2 URL servida na SPA vs. dados estruturados (ADR-068)
 
-`memory_visualize_graph` grava o artefato HTML do grafo dentro da raiz servida
-pelo MCP (`<repo>/.mymemory/www/graph/`) e devolve **duas** coisas:
+`memory_visualize_graph` entrega os nós, arestas e métricas topológicas para renderização
+na SPA React ou exportação JSON e devolve:
 
 | Campo | Significado |
 |---|---|
-| `url` | URL **clicável** do artefato, montada a partir do endereço que o transporte HTTP **realmente vinculou** (`http://127.0.0.1:38400/graph/<arquivo>.html`) |
-| `path` | caminho absoluto em disco do mesmo arquivo |
+| `url` | URL **clicável** da rota `/graph` na SPA React (`http://127.0.0.1:38400/graph`) |
+| `nodes` | Lista de nós formatados com `id`, `title`, `type`, `pagerank`, `in_degree`, `out_degree`, `color` e comunidade |
+| `edges` | Lista de arestas formatadas com `source`, `target`, `relation`, `epistemic_status` e `weight` |
 
 > [!tip]
 > **A URL é o que tira a fricção "caminho não é clicável".** Um caminho absoluto

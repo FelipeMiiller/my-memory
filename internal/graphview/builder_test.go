@@ -5,6 +5,8 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -346,5 +348,48 @@ func TestBuildFromSQLite_EdgeScanError(t *testing.T) {
 	_, err = BuildFromSQLite(context.Background(), db, "", 0, "mock-repo")
 	if err == nil {
 		t.Fatal("esperava erro de scan em graph_edges, obteve nil")
+	}
+}
+
+func TestExportJSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	outPath := filepath.Join(tmpDir, "graph.json")
+
+	gv := &GraphView{
+		Title:      "Teste de Exportação JSON",
+		Repository: "test-repo",
+		Stats: GraphStats{
+			TotalNodes: 2,
+			TotalEdges: 1,
+			HubCount:   1,
+			Density:    0.5,
+		},
+		Nodes: []Node{
+			{ID: "n1", Title: "Nó 1", Type: "concept"},
+			{ID: "n2", Title: "Nó 2", Type: "decision"},
+		},
+		Edges: []Edge{
+			{Source: "n1", Target: "n2", Relation: "links_to", Weight: 1.0},
+		},
+	}
+
+	if err := ExportJSON(gv, outPath); err != nil {
+		t.Fatalf("ExportJSON falhou: %v", err)
+	}
+
+	content, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("falha ao ler arquivo exportado: %v", err)
+	}
+
+	jsonStr := string(content)
+	if !strings.Contains(jsonStr, `"title": "Teste de Exportação JSON"`) {
+		t.Errorf("JSON exportado não contém título esperado: %s", jsonStr)
+	}
+	if !strings.Contains(jsonStr, `"total_nodes": 2`) {
+		t.Errorf("JSON exportado não contém total_nodes: %s", jsonStr)
+	}
+	if !strings.Contains(jsonStr, `"source": "n1"`) {
+		t.Errorf("JSON exportado não contém aresta esperada: %s", jsonStr)
 	}
 }

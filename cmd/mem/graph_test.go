@@ -18,7 +18,7 @@ func TestRunGraphCLI_Export(t *testing.T) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	outPath := filepath.Join(tmpDir, "test_global.html")
+	outPath := filepath.Join(tmpDir, "test_global.json")
 	ctx := context.Background()
 
 	// Testa 'mem graph export --out <arquivo> --open=false'
@@ -33,12 +33,12 @@ func TestRunGraphCLI_Export(t *testing.T) {
 		t.Fatalf("arquivo exportado não encontrado: %v", err)
 	}
 
-	html := string(content)
-	if !strings.Contains(html, "<!DOCTYPE html>") {
-		t.Errorf("saída exportada não é um HTML válido")
+	jsonStr := string(content)
+	if !strings.Contains(jsonStr, `"title"`) {
+		t.Errorf("saída exportada não é um JSON válido: %s", jsonStr)
 	}
-	if !strings.Contains(html, "Grafo de Memória") {
-		t.Errorf("saída exportada não contém o título esperado")
+	if !strings.Contains(jsonStr, `"total_nodes"`) {
+		t.Errorf("saída exportada não contém total_nodes: %s", jsonStr)
 	}
 }
 
@@ -49,7 +49,7 @@ func TestRunGraphCLI_RootSubgraph(t *testing.T) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	outPath := filepath.Join(tmpDir, "test_subgraph.html")
+	outPath := filepath.Join(tmpDir, "test_subgraph.json")
 	ctx := context.Background()
 
 	args := []string{"export", "--root", "concepts/auth.md", "--depth", "1", "--out", outPath, "--open=false", "--db", filepath.Join(tmpDir, "dummy.db")}
@@ -64,7 +64,7 @@ func TestRunGraphCLI_RootSubgraph(t *testing.T) {
 	}
 
 	if !strings.Contains(string(content), "concepts/auth.md") {
-		t.Errorf("HTML não contém a nota raiz concepts/auth.md")
+		t.Errorf("JSON não contém a nota raiz concepts/auth.md")
 	}
 }
 
@@ -83,7 +83,7 @@ func TestRunGraphCLI_DefaultRootFilename(t *testing.T) {
 		t.Fatalf("runGraphCLI falhou: %v", err)
 	}
 
-	expectedFile := filepath.Join(tmpDir, "graph_guides_deploy-prod.html")
+	expectedFile := filepath.Join(tmpDir, "graph_guides_deploy-prod.json")
 	if _, err := os.Stat(expectedFile); err != nil {
 		t.Fatalf("arquivo padrão %s não foi criado", expectedFile)
 	}
@@ -91,7 +91,7 @@ func TestRunGraphCLI_DefaultRootFilename(t *testing.T) {
 
 func TestRunGraphCLI_ViewSubcommand(t *testing.T) {
 	tmpDir := t.TempDir()
-	outPath := filepath.Join(tmpDir, "view_test.html")
+	outPath := filepath.Join(tmpDir, "view_test.json")
 	ctx := context.Background()
 
 	args := []string{"view", "--out", outPath, "--open=false", "--db", filepath.Join(tmpDir, "dummy.db")}
@@ -107,7 +107,7 @@ func TestRunGraphCLI_ViewSubcommand(t *testing.T) {
 
 func TestRunGraphCLI_ExportError(t *testing.T) {
 	ctx := context.Background()
-	invalidOut := filepath.Join(os.TempDir(), "non_existent_folder_abc123", "sub", "graph.html")
+	invalidOut := filepath.Join(os.TempDir(), "non_existent_folder_abc123", "sub", "graph.json")
 	args := []string{"export", "--out", invalidOut, "--open=false", "--db", filepath.Join(t.TempDir(), "dummy.db")}
 	err := runGraphCLI(ctx, "test-repo", args)
 	if err == nil {
@@ -124,20 +124,12 @@ func TestRunGraphCLI_PostgresConnectionError(t *testing.T) {
 	}
 }
 
-// TestResolveStorageAndRepo_DerivesRepoFromDBPath valida o fix do bug A2 do ADR-036:
-// quando --db aponta para path absoluto e --repo está vazio, o slug do repo
-// deve ser derivado do diretório-pai do DB (path-based fallback para cofres
-// não registrados no catálogo global, ex: central-memory).
 func TestResolveStorageAndRepo_DerivesRepoFromDBPath(t *testing.T) {
 	cfg := &config.Config{
 		RepoID:     "repo_e4c8f3b1a2d5",
 		Repository: "FelipeMiiller/my-memory",
 	}
 
-	// Cross-platform absolute DB path: filepath.IsAbs returns true on each OS
-	// only for paths that look absolute to that OS. Windows needs a drive letter
-	// (or UNC), Linux/macOS need a leading '/'. We pick the matching literal here
-	// so the test exercises the absolute-path branch on every runner.
 	var absDBPath, wantAbsDB string
 	if runtime.GOOS == "windows" {
 		absDBPath = `G:\My Drive\central-memory\memory.db`
@@ -208,16 +200,16 @@ func TestRunGraphCLI_EngineFlag(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Inválido: sai com erro nomeando os aceitos
-	err := runGraphCLI(ctx, "test-repo", []string{"view", "--engine", "foobar", "--db", dbPath})
+	err := runGraphCLI(ctx, "test-repo", []string{"view", "--engine", "foobar", "--db", dbPath, "--open=false"})
 	if err == nil {
 		t.Fatal("esperava erro ao usar --engine foobar")
 	}
-	if !strings.Contains(err.Error(), "use \"default\" ou \"vis\"") {
+	if !strings.Contains(err.Error(), "use \"react\", \"default\" ou \"vis\"") {
 		t.Errorf("mensagem de erro inesperada: %v", err)
 	}
 
-	// 2. Default explícito: gera HTML legado
-	outDefault := filepath.Join(tmpDir, "out_default.html")
+	// 2. Aceito: exporta em JSON sem erro
+	outDefault := filepath.Join(tmpDir, "out_default.json")
 	err = runGraphCLI(ctx, "test-repo", []string{"export", "--engine", "default", "--out", outDefault, "--open=false", "--db", dbPath})
 	if err != nil {
 		t.Fatalf("export default falhou: %v", err)
@@ -226,36 +218,15 @@ func TestRunGraphCLI_EngineFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ler outDefault: %v", err)
 	}
-	if strings.Contains(string(contentDefault), "vis-network") {
-		t.Error("engine default não deveria conter menção a vis-network")
-	}
-
-	// 3. Vis explícito: gera HTML vis e extrai vis-network.min.js ao lado
-	outVis := filepath.Join(tmpDir, "vis_dir", "out_vis.html")
-	err = runGraphCLI(ctx, "test-repo", []string{"export", "--engine", "vis", "--out", outVis, "--open=false", "--db", dbPath})
-	if err != nil {
-		t.Fatalf("export vis falhou: %v", err)
-	}
-	contentVis, err := os.ReadFile(outVis)
-	if err != nil {
-		t.Fatalf("ler outVis: %v", err)
-	}
-	if !strings.Contains(string(contentVis), "vis-network") {
-		t.Error("engine vis deveria conter menção a vis-network")
-	}
-	assetSide := filepath.Join(tmpDir, "vis_dir", "vis-network.min.js")
-	if _, err := os.Stat(assetSide); err != nil {
-		t.Fatalf("vis-network.min.js não foi gravado ao lado do HTML: %v", err)
+	if !strings.Contains(string(contentDefault), `"total_nodes"`) {
+		t.Error("JSON exportado deve conter total_nodes")
 	}
 }
 
-func TestPrintHelp_MentionsEngineFlag(t *testing.T) {
+func TestPrintHelp_MentionsGraphCommand(t *testing.T) {
 	helpOut := capturePrintHelp(t)
 
-	if !strings.Contains(helpOut, "--engine <default|vis>") {
-		t.Errorf("printHelp() não menciona --engine <default|vis>:\n%s", helpOut)
-	}
-	if !strings.Contains(helpOut, "'default' ou 'vis'") {
-		t.Errorf("printHelp() não menciona valores aceitos de engine:\n%s", helpOut)
+	if !strings.Contains(helpOut, "mem graph") {
+		t.Errorf("printHelp() não menciona mem graph:\n%s", helpOut)
 	}
 }

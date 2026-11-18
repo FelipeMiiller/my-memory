@@ -1,7 +1,7 @@
 # ADR-058: Renderizador vis-network vendorizado, sem build step e sem CDN
 
 - **Data**: 2026-10-19
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-068](068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md)
 - **Decisores**: Felipe Miiller
 - **Tags**: graphview, vis-network, vendorizado, go-embed, offline
 - **Relacionada**: [ADR-020](020-visualizador-interativo-de-grafo-em-html-svg.md), [ADR-022](022-deteccao-de-comunidades-e-clusters-no-grafo.md), [ADR-054](054-escopo-de-paridade-com-o-obsidian.md)

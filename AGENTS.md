@@ -71,9 +71,10 @@ Consulte estes registros antes de sugerir mudanças estruturais:
 * **ADR-055**: Semântica de tag consultável sem nós mortos.
 * **ADR-056**: Persistência de propriedades de frontmatter em tabela consultável.
 * **ADR-057**: mtime e metadados de arquivo no índice.
-* **ADR-058**: Renderizador vis-network vendorizado, sem build step e sem CDN.
 * **ADR-059**: SPA React/Vite em `viewer/`, compilada para estático e servida pelo MCP.
 * **ADR-060**: Stack do frontend da viewer (TanStack) e a rota de fallback SPA.
+* **ADR-067**: Fallback SPA, structuredContent e Negociação de Protocolo MCP.
+* **ADR-068**: Descontinuação de HTML no Go e Centralização da Visualização de Grafo na SPA React (supersedes ADR-020 e ADR-058).
 
 ## 🤖 Habilidades de IA Disponíveis (`.agents/skills/`)
 

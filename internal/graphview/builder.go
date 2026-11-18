@@ -3,8 +3,10 @@ package graphview
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"time"
 
@@ -414,4 +416,13 @@ func FindDominantType(members []string, nodeTypes map[string]string) string {
 		}
 	}
 	return dominant
+}
+
+// ExportJSON serializa o GraphView para um arquivo JSON formatado (node-link)
+func ExportJSON(gv *GraphView, outputPath string) error {
+	data, err := json.MarshalIndent(gv, "", "  ")
+	if err != nil {
+		return fmt.Errorf("falha ao serializar GraphView em JSON: %w", err)
+	}
+	return os.WriteFile(outputPath, data, 0644)
 }
