@@ -36,37 +36,81 @@ export const Route = createFileRoute("/graph")({
 
 function GraphRoute() {
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
+  const [activeScope, setActiveScope] = useState<"central" | "repo" | "all">("central")
   const degree = useDegreeHubs()
   const pagerank = usePagerankHubs()
   const clusters = useClusters()
   const insights = useInsights()
   const graph = useVisualizeGraph()
 
-  const { mutate: mutateGraph, data: graphData, isPending: graphPending, isError: graphError } = graph
+  const { mutate: mutateGraph } = graph
 
-  // Carrega automaticamente os dados do grafo na montagem inicial
+  // Carrega automaticamente os dados do grafo ao montar ou trocar de escopo
   useEffect(() => {
-    if (!graphData && !graphPending && !graphError) {
-      mutateGraph(undefined)
-    }
-  }, [graphData, graphPending, graphError, mutateGraph])
+    mutateGraph({ scope: activeScope })
+  }, [activeScope, mutateGraph])
 
   return (
     <div className="space-y-4">
       <Panel
         title="Grafo interativo"
-        description="Visualização em Canvas 2D nativo com física de forças, busca e comunidades (ADR-068)."
+        description="Visualização em Canvas 2D nativo com física de forças, busca e separação entre Cofre Central e Código (ADR-068)."
         actions={
           <Button
             type="button"
             size="sm"
             disabled={graph.isPending}
-            onClick={() => graph.mutate(undefined)}
+            onClick={() => graph.mutate({ scope: activeScope })}
           >
             {graph.isPending ? "Carregando…" : "Recarregar grafo"}
           </Button>
         }
       >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
+          <div className="flex items-center gap-1.5 rounded-lg bg-muted/60 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveScope("central")}
+              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                activeScope === "central"
+                  ? "bg-background text-foreground shadow-xs font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Cofre Central (Obsidian)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveScope("repo")}
+              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                activeScope === "repo"
+                  ? "bg-background text-foreground shadow-xs font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Repositório (Código / AST Graphify)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveScope("all")}
+              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
+                activeScope === "all"
+                  ? "bg-background text-foreground shadow-xs font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Unificado
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {activeScope === "central"
+              ? "Obsidian Knowledge Vault: notas conceituais, ADRs, especificações, wikilinks e tags."
+              : activeScope === "repo"
+                ? "Grafo de Código (Graphify & ai-memory): AST, funções, tipos, imports e chamadas com poda de escala."
+                : "Grafo completo com unificação de conceitos de negócio e código-fonte."}
+          </p>
+        </div>
+
         {graph.isPending && !graph.data ? (
           <Loading />
         ) : graph.isError ? (
@@ -75,7 +119,8 @@ function GraphRoute() {
           <ToolPayload result={graph.data}>
             {(result) => (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  <Stat label="Escopo" value={result.scope ?? activeScope} />
                   <Stat label="Nós" value={result.total_nodes} />
                   <Stat label="Arestas" value={result.total_edges} />
                   <Stat label="Hubs" value={result.hub_count} />
@@ -95,7 +140,7 @@ function GraphRoute() {
           <div className="py-8 text-center">
             <Button
               type="button"
-              onClick={() => graph.mutate(undefined)}
+              onClick={() => graph.mutate({ scope: activeScope })}
             >
               Carregar Grafo Interativo
             </Button>

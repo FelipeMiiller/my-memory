@@ -52,6 +52,7 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	graphCmd := flag.NewFlagSet("graph", flag.ExitOnError)
 	rootNode := graphCmd.String("root", "", "Nota raiz para isolar um subgrafo local (se omitido, exporta o grafo completo)")
 	depth := graphCmd.Int("depth", 2, "Profundidade máxima de travessia para subgrafos focados (padrão: 2)")
+	scope := graphCmd.String("scope", "central", "Escopo do grafo: 'central' (Obsidian vault: notas, conceitos, ADRs - padrão), 'repo' (Grafo de código / AST Graphify: símbolos, imports, chamadas) ou 'all' (combinado)")
 	engine := graphCmd.String("engine", "react", "Motor de visualização: centralizado na SPA React (ADR-068)")
 	outFile := graphCmd.String("out", "", "Caminho do arquivo JSON de saída (padrão: graph.json)")
 	open := graphCmd.Bool("open", action == "view", "Abre automaticamente o visualizador interativo na SPA React no navegador padrão")
@@ -89,7 +90,7 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		}
 	}
 
-	fmt.Printf("🌐 Construindo visualização estruturada do grafo (raiz: %q, profundidade: %d)...\n", *rootNode, *depth)
+	fmt.Printf("🌐 Construindo visualização estruturada do grafo (escopo: %q, raiz: %q, profundidade: %d)...\n", *scope, *rootNode, *depth)
 
 	var gv *graphview.GraphView
 	if resolvedPG != "" {
@@ -99,7 +100,7 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		}
 		defer pgStore.Close()
 
-		gv, err = graphview.BuildFromPostgres(ctx, pgStore, resolvedRepo, *rootNode, *depth)
+		gv, err = graphview.BuildFromPostgres(ctx, pgStore, resolvedRepo, *rootNode, *depth, *scope)
 		if err != nil {
 			return fmt.Errorf("falha ao construir grafo a partir do PostgreSQL: %w", err)
 		}
@@ -107,10 +108,10 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		database, err := db.InitDB(resolvedDB)
 		if err != nil {
 			// Em caso de ausência de CGO/SQLite no Windows em runtime de teste, degrada para grafo vazio gracioso
-			gv = graphview.BuildGraphView(nil, nil, *rootNode, *depth, resolvedRepo)
+			gv = graphview.BuildGraphView(nil, nil, *rootNode, *depth, resolvedRepo, *scope)
 		} else {
 			defer database.Close()
-			gv, err = graphview.BuildFromSQLite(ctx, database, *rootNode, *depth, resolvedRepo)
+			gv, err = graphview.BuildFromSQLite(ctx, database, *rootNode, *depth, resolvedRepo, *scope)
 			if err != nil {
 				return fmt.Errorf("falha ao extrair grafo do SQLite: %w", err)
 			}
@@ -129,6 +130,7 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 	if action == "export" || *outFile != "" {
 		fmt.Printf("   Arquivo JSON: %s\n", absOutput)
 	}
+	fmt.Printf("   Escopo:       %s\n", gv.Scope)
 	fmt.Printf("   Nós:          %d\n", gv.Stats.TotalNodes)
 	fmt.Printf("   Arestas:      %d\n", gv.Stats.TotalEdges)
 	fmt.Printf("   Hubs:         %d\n", gv.Stats.HubCount)
@@ -136,8 +138,15 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 
 	// URL da visualização na SPA React (ADR-059, ADR-060, ADR-068)
 	targetURL := "http://127.0.0.1:8080/graph"
+	params := url.Values{}
+	if *scope != "" && *scope != "central" {
+		params.Set("scope", *scope)
+	}
 	if *rootNode != "" {
-		targetURL += "?root=" + url.QueryEscape(*rootNode)
+		params.Set("root", *rootNode)
+	}
+	if len(params) > 0 {
+		targetURL += "?" + params.Encode()
 	}
 
 	if *open {

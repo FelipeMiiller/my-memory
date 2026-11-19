@@ -159,10 +159,12 @@ export function GraphCanvas({
         const kGravity = 0.015 * alpha
         const damping = 0.85
 
-        // 1. Repulsion between all pairs
-        for (let i = 0; i < simNodes.length; i++) {
+        // 1. Repulsion between nodes (com amostragem adaptativa para preservar 60 FPS em grafos densos)
+        const nodeLimit = Math.min(simNodes.length, 250)
+        const step = simNodes.length > 250 ? Math.ceil(simNodes.length / 50) : 1
+        for (let i = 0; i < nodeLimit; i++) {
           const n1 = simNodes[i]
-          for (let j = i + 1; j < simNodes.length; j++) {
+          for (let j = i + 1; j < simNodes.length; j += step) {
             const n2 = simNodes[j]
             const dx = n2.x - n1.x
             const dy = n2.y - n1.y
@@ -189,8 +191,10 @@ export function GraphCanvas({
           }
         }
 
-        // 2. Attraction along edges
-        for (const edge of simEdges) {
+        // 2. Attraction along edges (simula física nas top arestas para suavidade constante)
+        const edgeLimit = Math.min(simEdges.length, 400)
+        for (let ei = 0; ei < edgeLimit; ei++) {
+          const edge = simEdges[ei]
           const s = edge.source
           const t = edge.target
           const dx = t.x - s.x
@@ -227,7 +231,7 @@ export function GraphCanvas({
         }
 
         // Decay simulation energy
-        alphaRef.current *= 0.985
+        alphaRef.current *= simNodes.length > 200 ? 0.96 : 0.985
       }
 
       // Render frame

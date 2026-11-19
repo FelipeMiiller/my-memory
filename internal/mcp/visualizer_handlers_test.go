@@ -70,7 +70,7 @@ func TestMemoryVisualizeGraphTool_Call(t *testing.T) {
 		},
 	}
 
-	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 		return mockGV, nil
 	}
 
@@ -143,7 +143,7 @@ func TestMemoryVisualizeGraphTool_InvalidJSON(t *testing.T) {
 }
 
 func TestMemoryVisualizeGraphTool_BuilderError(t *testing.T) {
-	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 		return nil, os.ErrPermission
 	}
 
@@ -207,7 +207,7 @@ func TestServer_SetGraphViewHandler(t *testing.T) {
 
 	srv := NewServer("test-mcp", "1.0.0", in, out, errLog)
 	called := false
-	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 		called = true
 		return &graphview.GraphView{Title: "Registered"}, nil
 	}
@@ -311,7 +311,7 @@ func TestMemoryVisualizeGraphTool_UrlUsesRealListenerPort(t *testing.T) {
 	}
 
 	port := ln.Addr().(*net.TCPAddr).Port
-	srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+	srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 		return &graphview.GraphView{Title: "Grafo"}, nil
 	}, base)
 
@@ -330,5 +330,54 @@ func TestMemoryVisualizeGraphTool_UrlUsesRealListenerPort(t *testing.T) {
 	expected := "http://127.0.0.1:" + strconv.Itoa(port) + "/graph"
 	if structured.URL != expected {
 		t.Errorf("URL inesperada: %s (esperado %s)", structured.URL, expected)
+	}
+}
+
+func TestMemoryVisualizeGraphTool_ScopePropagation(t *testing.T) {
+	var capturedScope string
+	mockFn := func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
+		capturedScope = scope
+		return &graphview.GraphView{
+			Title: "Test Scope",
+			Scope: scope,
+			Stats: graphview.GraphStats{TotalNodes: 1, TotalEdges: 0},
+		}, nil
+	}
+
+	handler := NewMemoryVisualizeGraphHandler(mockFn, t.TempDir(), func() string {
+		return "http://127.0.0.1:8080"
+	})
+
+	// Teste com scope="repo"
+	argsRepo, _ := json.Marshal(map[string]any{"scope": "repo"})
+	res, err := handler(context.Background(), argsRepo)
+	if err != nil {
+		t.Fatalf("handler com scope repo falhou: %v", err)
+	}
+	if capturedScope != "repo" {
+		t.Errorf("esperava capturedScope 'repo', obteve %q", capturedScope)
+	}
+	result := res.(CallToolResult)
+	structured := result.StructuredContent.(VisualizeGraphResult)
+	if structured.Scope != "repo" {
+		t.Errorf("esperava structured.Scope 'repo', obteve %q", structured.Scope)
+	}
+	if !strings.Contains(structured.URL, "scope=repo") {
+		t.Errorf("esperava URL com query param scope=repo, obteve %s", structured.URL)
+	}
+
+	// Teste default scope="central"
+	argsEmpty, _ := json.Marshal(map[string]any{})
+	resDefault, err := handler(context.Background(), argsEmpty)
+	if err != nil {
+		t.Fatalf("handler default falhou: %v", err)
+	}
+	if capturedScope != "central" {
+		t.Errorf("esperava default capturedScope 'central', obteve %q", capturedScope)
+	}
+	resultDefault := resDefault.(CallToolResult)
+	structuredDefault := resultDefault.StructuredContent.(VisualizeGraphResult)
+	if structuredDefault.Scope != "central" {
+		t.Errorf("esperava structuredDefault.Scope 'central', obteve %q", structuredDefault.Scope)
 	}
 }

@@ -221,10 +221,14 @@ export function useFindPath(source: string, target: string) {
 export function useVisualizeGraph() {
   return useMutation({
     mutationKey: queryKeys.graph,
-    mutationFn: () =>
+    mutationFn: (variables?: { scope?: string; rootNode?: string; maxDepth?: number }) =>
       callTool<VisualizeGraphResult>(
         "memory_visualize_graph",
-        {},
+        {
+          ...(variables?.scope ? { scope: variables.scope } : {}),
+          ...(variables?.rootNode ? { root_node: variables.rootNode } : {}),
+          ...(variables?.maxDepth ? { max_depth: variables.maxDepth } : {}),
+        },
         visualizeGraphSchema
       ),
   })

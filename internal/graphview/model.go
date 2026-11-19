@@ -10,6 +10,7 @@ import (
 type GraphView struct {
 	Title         string            `json:"title"`
 	Repository    string            `json:"repository,omitempty"`
+	Scope         string            `json:"scope,omitempty"`
 	RootNode      string            `json:"root_node,omitempty"`
 	MaxDepth      int               `json:"max_depth,omitempty"`
 	GeneratedAt   time.Time         `json:"generated_at"`
@@ -99,6 +100,8 @@ func GetColorForCommunity(communityID int) string {
 // GetColorForType retorna uma cor hexadecimal harmoniosa baseada no tipo da nota
 func GetColorForType(noteType string) string {
 	switch noteType {
+	case "code":
+		return "#06b6d4" // Cyan / Teal para símbolos de código (Graphify)
 	case "decision", "adr":
 		return "#f43f5e" // Rose vibrante
 	case "concept":

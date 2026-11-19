@@ -393,3 +393,68 @@ func TestExportJSON(t *testing.T) {
 		t.Errorf("JSON exportado não contém aresta esperada: %s", jsonStr)
 	}
 }
+
+func TestBuildGraphView_Scopes(t *testing.T) {
+	docs := []RawDoc{
+		{ID: "adr-001.md", Title: "ADR-001 SQLite"},
+		{ID: "concepts/mcp.md", Title: "MCP Concept"},
+		{ID: "code:my-repo:internal/mcp.Server", Title: "code:my-repo:internal/mcp.Server"},
+		{ID: "code:my-repo:internal/mcp.Handler", Title: "code:my-repo:internal/mcp.Handler"},
+	}
+
+	edges := []RawEdge{
+		{Source: "concepts/mcp.md", Target: "adr-001.md", Relation: "links_to", Weight: 1.0},
+		{Source: "concepts/mcp.md", Target: "code:my-repo:internal/mcp.Server", Relation: "references_code", Weight: 1.0},
+		{Source: "code:my-repo:internal/mcp.Server", Target: "code:my-repo:internal/mcp.Handler", Relation: "calls", Weight: 2.0},
+	}
+
+	// 1. Escopo Central (Obsidian)
+	gvCentral := BuildGraphView(docs, edges, "", 0, "my-repo", "central")
+	if gvCentral.Scope != "central" {
+		t.Errorf("esperava Scope 'central', obteve %q", gvCentral.Scope)
+	}
+	if gvCentral.Stats.TotalNodes != 2 {
+		t.Errorf("escopo central: esperava 2 nós (apenas notas), obteve %d", gvCentral.Stats.TotalNodes)
+	}
+	for _, n := range gvCentral.Nodes {
+		if strings.HasPrefix(n.ID, "code:") {
+			t.Errorf("escopo central não deve conter nós de código: %s", n.ID)
+		}
+	}
+	if gvCentral.Stats.TotalEdges != 1 {
+		t.Errorf("escopo central: esperava 1 aresta (links_to), obteve %d", gvCentral.Stats.TotalEdges)
+	}
+
+	// 2. Escopo Repo (Code Graph / AST Graphify)
+	gvRepo := BuildGraphView(docs, edges, "", 0, "my-repo", "repo")
+	if gvRepo.Scope != "repo" {
+		t.Errorf("esperava Scope 'repo', obteve %q", gvRepo.Scope)
+	}
+	var foundCodeNode bool
+	for _, n := range gvRepo.Nodes {
+		if strings.HasPrefix(n.ID, "code:") {
+			foundCodeNode = true
+			if n.Type != "code" {
+				t.Errorf("nó de código deve ter tipo 'code', obteve %q", n.Type)
+			}
+			if n.Title == n.ID {
+				t.Errorf("título do nó de código deve ser limpo pelo CleanCodeTitle, obteve %q", n.Title)
+			}
+		}
+	}
+	if !foundCodeNode {
+		t.Errorf("escopo repo deve conter símbolos de código")
+	}
+
+	// 3. Escopo All (Unificado)
+	gvAll := BuildGraphView(docs, edges, "", 0, "my-repo", "all")
+	if gvAll.Scope != "all" {
+		t.Errorf("esperava Scope 'all', obteve %q", gvAll.Scope)
+	}
+	if gvAll.Stats.TotalNodes != 4 {
+		t.Errorf("escopo all: esperava 4 nós, obteve %d", gvAll.Stats.TotalNodes)
+	}
+	if gvAll.Stats.TotalEdges != 3 {
+		t.Errorf("escopo all: esperava 3 arestas, obteve %d", gvAll.Stats.TotalEdges)
+	}
+}

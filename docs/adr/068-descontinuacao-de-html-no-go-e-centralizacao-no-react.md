@@ -91,3 +91,4 @@ Adotou-se a **Opção A**.
 
 ### Negativas / Mitigações
 - Usuários que dependiam de um arquivo HTML estático gerado em disco para abrir sem servidor agora abrem a visualização interativa via `mem mcp` na porta local ou exportam `graph.json` para processamento externo.
+

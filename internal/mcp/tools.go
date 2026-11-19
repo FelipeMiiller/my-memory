@@ -415,6 +415,11 @@ var (
 					"type":        "string",
 					"description": "Slug ou identificador do repositório (opcional)",
 				},
+				"scope": map[string]any{
+					"type":        "string",
+					"enum":        []string{"central", "repo", "all"},
+					"description": "Escopo do grafo: 'central' (Obsidian vault: notas, conceitos, ADRs, wikilinks - padrão), 'repo' (Grafo de código / AST Graphify: símbolos, imports, chamadas) ou 'all' (combinado)",
+				},
 			},
 		},
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -30,10 +31,24 @@ type RawEdge struct {
 	Weight          float64
 }
 
+// CleanCodeTitle extrai o nome qualificado limpo de um identificador de nó de código
+func CleanCodeTitle(id string) string {
+	if !strings.HasPrefix(id, "code:") {
+		return id
+	}
+	rest := strings.TrimPrefix(id, "code:")
+	if _, qn, ok := strings.Cut(rest, ":"); ok {
+		return qn
+	}
+	return rest
+}
+
 // InferNoteType infere o tipo semântico da nota a partir de seu identificador/caminho
 func InferNoteType(id string) string {
 	lower := strings.ToLower(id)
 	switch {
+	case strings.HasPrefix(lower, "code:"):
+		return "code"
 	case strings.Contains(lower, "decision") || strings.Contains(lower, "adr"):
 		return "decision"
 	case strings.Contains(lower, "concept"):
@@ -49,8 +64,111 @@ func InferNoteType(id string) string {
 	}
 }
 
-// BuildGraphView processa listas brutas de documentos e arestas, aplicando filtros e métricas
-func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth int, repo string) *GraphView {
+// BuildGraphView processa listas brutas de documentos e arestas, aplicando filtros por escopo e métricas.
+// Escopos suportados: "central" (Obsidian Knowledge Vault: notas, conceitos, ADRs - padrão),
+// "repo" (Grafo de código / AST Graphify: símbolos, imports, chamadas), "all" (grafo combinado).
+func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth int, repo string, scopes ...string) *GraphView {
+	scope := "central"
+	if len(scopes) > 0 && strings.TrimSpace(scopes[0]) != "" {
+		scope = strings.ToLower(strings.TrimSpace(scopes[0]))
+	}
+
+	// 1. Filtragem por escopo
+	var filteredDocs []RawDoc
+	var filteredEdges []RawEdge
+
+	switch scope {
+	case "repo":
+		// Escopo de repositório: símbolos de código (AST / Graphify) e notas ponte de código
+		codeNodeSet := make(map[string]bool)
+		for _, e := range edges {
+			isCodeEdge := strings.HasPrefix(e.Source, "code:") || strings.HasPrefix(e.Target, "code:") ||
+				e.Relation == "calls" || e.Relation == "imports" || e.Relation == "references_code"
+			if isCodeEdge {
+				filteredEdges = append(filteredEdges, e)
+				codeNodeSet[e.Source] = true
+				codeNodeSet[e.Target] = true
+			}
+		}
+		for _, d := range docs {
+			if strings.HasPrefix(d.ID, "code:") || codeNodeSet[d.ID] {
+				filteredDocs = append(filteredDocs, d)
+			}
+		}
+
+		// Se não há nós de código explícitos mas foram passados docs, inclui os que pertencem ao grafo
+		if len(filteredDocs) == 0 && len(filteredEdges) == 0 {
+			filteredDocs = docs
+			filteredEdges = edges
+		}
+
+		// Proteção de escala para repositórios grandes (Graphify / ai-memory): se sem rootNode e > 600 arestas,
+		// preserva o backbone arquitetural (top 600 arestas por peso/relevância estrutural)
+		if rootNode == "" && len(filteredEdges) > 600 {
+			sort.Slice(filteredEdges, func(i, j int) bool {
+				if filteredEdges[i].Weight != filteredEdges[j].Weight {
+					return filteredEdges[i].Weight > filteredEdges[j].Weight
+				}
+				relScore := func(r string) int {
+					switch r {
+					case "calls":
+						return 4
+					case "implements":
+						return 3
+					case "references_code":
+						return 2
+					case "imports":
+						return 1
+					default:
+						return 0
+					}
+				}
+				return relScore(filteredEdges[i].Relation) > relScore(filteredEdges[j].Relation)
+			})
+			filteredEdges = filteredEdges[:600]
+
+			activeInTopEdges := make(map[string]bool)
+			for _, e := range filteredEdges {
+				activeInTopEdges[e.Source] = true
+				activeInTopEdges[e.Target] = true
+			}
+			var prunedDocs []RawDoc
+			for _, d := range filteredDocs {
+				if activeInTopEdges[d.ID] {
+					prunedDocs = append(prunedDocs, d)
+				}
+			}
+			filteredDocs = prunedDocs
+		}
+
+	case "all":
+		filteredDocs = docs
+		filteredEdges = edges
+		if rootNode == "" && len(filteredEdges) > 800 {
+			sort.Slice(filteredEdges, func(i, j int) bool {
+				return filteredEdges[i].Weight > filteredEdges[j].Weight
+			})
+			filteredEdges = filteredEdges[:800]
+		}
+
+	default: // "central"
+		scope = "central"
+		for _, d := range docs {
+			if !strings.HasPrefix(d.ID, "code:") {
+				filteredDocs = append(filteredDocs, d)
+			}
+		}
+		for _, e := range edges {
+			if !strings.HasPrefix(e.Source, "code:") && !strings.HasPrefix(e.Target, "code:") &&
+				e.Relation != "calls" && e.Relation != "imports" && e.Relation != "references_code" {
+				filteredEdges = append(filteredEdges, e)
+			}
+		}
+	}
+
+	docs = filteredDocs
+	edges = filteredEdges
+
 	docMap := make(map[string]RawDoc)
 	for _, d := range docs {
 		docMap[d.ID] = d
@@ -150,6 +268,9 @@ func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth in
 		if title == "" {
 			title = id
 		}
+		if strings.HasPrefix(id, "code:") {
+			title = CleanCodeTitle(title)
+		}
 		in := inDeg[id]
 		out := outDeg[id]
 		deg := in + out
@@ -242,17 +363,23 @@ func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth in
 		}
 	}
 
-	title := "Grafo de Memória do Repositório"
+	title := "Grafo de Memória (Cofre Central Obsidian)"
+	if scope == "repo" {
+		title = "Grafo de Memória do Repositório (Código / AST Graphify)"
+	} else if scope == "all" {
+		title = "Grafo Unificado de Memória (Notas + Código)"
+	}
 	if repo != "" {
-		title = fmt.Sprintf("Grafo de Memória [%s]", repo)
+		title += fmt.Sprintf(" [%s]", repo)
 	}
 	if rootNode != "" {
-		title = fmt.Sprintf("Subgrafo Centrado em '%s' (Profundidade: %d)", rootNode, maxDepth)
+		title = fmt.Sprintf("Subgrafo Centrado em '%s' (Profundidade: %d, Escopo: %s)", rootNode, maxDepth, scope)
 	}
 
 	return &GraphView{
 		Title:         title,
 		Repository:    repo,
+		Scope:         scope,
 		RootNode:      rootNode,
 		MaxDepth:      maxDepth,
 		GeneratedAt:   time.Now().Local(),
@@ -307,7 +434,7 @@ func extractSubgraphBFS(docMap map[string]RawDoc, edges []RawEdge, root string, 
 }
 
 // BuildFromSQLite extrai o grafo e metadados diretamente do SQLite
-func BuildFromSQLite(ctx context.Context, database *sql.DB, rootNode string, maxDepth int, repo string) (*GraphView, error) {
+func BuildFromSQLite(ctx context.Context, database *sql.DB, rootNode string, maxDepth int, repo string, scopes ...string) (*GraphView, error) {
 	docRows, err := database.QueryContext(ctx, "SELECT id, title, COALESCE(updated_at, 0) FROM documents")
 	if err != nil {
 		return nil, fmt.Errorf("erro ao consultar documents no sqlite: %w", err)
@@ -338,14 +465,41 @@ func BuildFromSQLite(ctx context.Context, database *sql.DB, rootNode string, max
 		edges = append(edges, e)
 	}
 
-	return BuildGraphView(docs, edges, rootNode, maxDepth, repo), nil
+	return BuildGraphView(docs, edges, rootNode, maxDepth, repo, scopes...), nil
 }
 
 // BuildFromPostgres extrai o grafo e metadados a partir do PostgreSQL com pgvector
-func BuildFromPostgres(ctx context.Context, pgStore *store.PostgresStore, repository, rootNode string, maxDepth int) (*GraphView, error) {
-	// Acessa o banco subjacente do store via GetDB se exposto ou queries
+func BuildFromPostgres(ctx context.Context, pgStore *store.PostgresStore, repository, rootNode string, maxDepth int, scopes ...string) (*GraphView, error) {
+	scope := "central"
+	if len(scopes) > 0 && strings.TrimSpace(scopes[0]) != "" {
+		scope = strings.ToLower(strings.TrimSpace(scopes[0]))
+	}
+
 	dbConn := pgStore.DB()
-	docRows, err := dbConn.QueryContext(ctx, "SELECT id, title, COALESCE(updated_at, 0) FROM documents WHERE ($1 = '' OR repository = $1)", repository)
+	var docQuery string
+	var edgeQuery string
+
+	switch scope {
+	case "repo":
+		docQuery = `SELECT id, title, COALESCE(updated_at, 0) FROM documents WHERE ($1 = '' OR repository = $1)`
+		if rootNode != "" {
+			edgeQuery = `SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1) AND (source_id LIKE 'code:%' OR target_id LIKE 'code:%' OR relation IN ('calls', 'imports', 'references_code'))`
+		} else {
+			edgeQuery = `SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1) AND (source_id LIKE 'code:%' OR target_id LIKE 'code:%' OR relation IN ('calls', 'imports', 'references_code')) LIMIT 600`
+		}
+	case "all":
+		docQuery = `SELECT id, title, COALESCE(updated_at, 0) FROM documents WHERE ($1 = '' OR repository = $1)`
+		if rootNode != "" {
+			edgeQuery = `SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1)`
+		} else {
+			edgeQuery = `SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1) LIMIT 800`
+		}
+	default: // "central"
+		docQuery = `SELECT id, title, COALESCE(updated_at, 0) FROM documents WHERE ($1 = '' OR repository = $1) AND id NOT LIKE 'code:%'`
+		edgeQuery = `SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1) AND source_id NOT LIKE 'code:%' AND target_id NOT LIKE 'code:%' AND relation NOT IN ('calls', 'imports', 'references_code')`
+	}
+
+	docRows, err := dbConn.QueryContext(ctx, docQuery, repository)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao consultar documents no postgres: %w", err)
 	}
@@ -360,7 +514,7 @@ func BuildFromPostgres(ctx context.Context, pgStore *store.PostgresStore, reposi
 		docs = append(docs, d)
 	}
 
-	edgeRows, err := dbConn.QueryContext(ctx, "SELECT source_id, target_id, COALESCE(relation, 'links_to'), COALESCE(epistemic_status, 'EXTRACTED'), COALESCE(weight, 1.0) FROM graph_edges WHERE ($1 = '' OR repository = $1)", repository)
+	edgeRows, err := dbConn.QueryContext(ctx, edgeQuery, repository)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao consultar graph_edges no postgres: %w", err)
 	}
@@ -375,7 +529,7 @@ func BuildFromPostgres(ctx context.Context, pgStore *store.PostgresStore, reposi
 		edges = append(edges, e)
 	}
 
-	return BuildGraphView(docs, edges, rootNode, maxDepth, repository), nil
+	return BuildGraphView(docs, edges, rootNode, maxDepth, repository, scopes...), nil
 }
 
 // FindCommunityLeader identifica o nó com maior centralidade/PageRank dentro da comunidade

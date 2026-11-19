@@ -13,14 +13,15 @@ import (
 )
 
 // GraphViewFunc define a assinatura para construção do grafo visual
-type GraphViewFunc func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error)
+type GraphViewFunc func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error)
 
 // VisualizeGraphResult é o structuredContent de memory_visualize_graph (ADR-068).
 //
-// structuredContent: {url?: string, path?: string, total_nodes: number, total_edges: number, hub_count: number, density: number, nodes: Node[], edges: Edge[]}
+// structuredContent: {url?: string, path?: string, scope?: string, total_nodes: number, total_edges: number, hub_count: number, density: number, nodes: Node[], edges: Edge[]}
 type VisualizeGraphResult struct {
 	URL        string           `json:"url,omitempty"`
 	Path       string           `json:"path,omitempty"`
+	Scope      string           `json:"scope,omitempty"`
 	TotalNodes int              `json:"total_nodes"`
 	TotalEdges int              `json:"total_edges"`
 	HubCount   int              `json:"hub_count"`
@@ -37,7 +38,7 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 			return nil, NewError(CodeInvalidParams, "Parâmetros inválidos para memory_visualize_graph", err.Error())
 		}
 
-		var rootNode, outputPath, repo string
+		var rootNode, outputPath, repo, scope string
 		maxDepth := 2
 
 		if rawRoot, ok := rawMap["root_node"]; ok {
@@ -52,18 +53,24 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 		if rawRepo, ok := rawMap["repository"]; ok {
 			_ = json.Unmarshal(rawRepo, &repo)
 		}
+		if rawScope, ok := rawMap["scope"]; ok {
+			_ = json.Unmarshal(rawScope, &scope)
+		}
+		if scope == "" {
+			scope = "central"
+		}
 
 		var gv *graphview.GraphView
 		var err error
 
 		if gvFn != nil {
-			gv, err = gvFn(ctx, repo, rootNode, maxDepth)
+			gv, err = gvFn(ctx, repo, rootNode, maxDepth, scope)
 			if err != nil {
 				return nil, NewError(CodeInternalError, "Falha ao construir grafo da memória", err.Error())
 			}
 		} else {
 			// Fallback vazio seguro
-			gv = graphview.BuildGraphView(nil, nil, rootNode, maxDepth, repo)
+			gv = graphview.BuildGraphView(nil, nil, rootNode, maxDepth, repo, scope)
 		}
 
 		// Se outputPath for explicitamente solicitado, salva em JSON
@@ -85,8 +92,15 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 		if baseURL != nil {
 			if b := strings.TrimRight(baseURL(), "/"); b != "" {
 				servedURL = b + "/graph"
+				params := url.Values{}
+				if scope != "" && scope != "central" {
+					params.Set("scope", scope)
+				}
 				if rootNode != "" {
-					servedURL += "?root=" + url.QueryEscape(rootNode)
+					params.Set("root", rootNode)
+				}
+				if len(params) > 0 {
+					servedURL += "?" + params.Encode()
 				}
 			}
 		}
@@ -99,6 +113,9 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 		if savedPath != "" {
 			absPath, _ := filepath.Abs(savedPath)
 			sb.WriteString(fmt.Sprintf("- **Arquivo JSON**: `%s`\n", absPath))
+		}
+		if gv.Scope != "" {
+			sb.WriteString(fmt.Sprintf("- **Escopo**: `%s`\n", gv.Scope))
 		}
 		sb.WriteString(fmt.Sprintf("- **Total de Nós**: %d\n", gv.Stats.TotalNodes))
 		sb.WriteString(fmt.Sprintf("- **Total de Arestas**: %d\n", gv.Stats.TotalEdges))
@@ -119,6 +136,7 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 		}
 
 		structured := VisualizeGraphResult{
+			Scope:      gv.Scope,
 			TotalNodes: gv.Stats.TotalNodes,
 			TotalEdges: gv.Stats.TotalEdges,
 			HubCount:   gv.Stats.HubCount,

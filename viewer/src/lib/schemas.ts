@@ -593,6 +593,7 @@ export interface GraphViewEdge {
 export interface VisualizeGraphResult {
   url?: string
   path?: string
+  scope?: string
   total_nodes: number
   total_edges: number
   hub_count: number
@@ -604,6 +605,7 @@ export interface VisualizeGraphResult {
 export const visualizeGraphSchema: MiniSchema<VisualizeGraphResult> = z.object({
   url: z.optional(z.string()),
   path: z.optional(z.string()),
+  scope: z.optional(z.string()),
   total_nodes: z.number(),
   total_edges: z.number(),
   hub_count: z.number(),

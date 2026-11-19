@@ -3286,11 +3286,11 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 			return convertStoreReconcileReportToMCP(rep), nil
 		})
 
-		srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+		srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 			if repo == "" {
 				repo = defaultRepo
 			}
-			return graphview.BuildFromPostgres(ctx, pgStore, repo, rootNode, maxDepth)
+			return graphview.BuildFromPostgres(ctx, pgStore, repo, rootNode, maxDepth, scope)
 		}, servedRootBase)
 
 		srv.SetClustersHandler(func(ctx context.Context, repo string, minSize int) (graph.CommunityResult, error) {
@@ -3497,11 +3497,11 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 			},
 		)
 
-		srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int) (*graphview.GraphView, error) {
+		srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
 			if repo == "" {
 				repo = defaultRepo
 			}
-			return graphview.BuildFromSQLite(ctx, database, rootNode, maxDepth, repo)
+			return graphview.BuildFromSQLite(ctx, database, rootNode, maxDepth, repo, scope)
 		}, servedRootBase)
 
 		srv.SetClustersHandler(func(ctx context.Context, repo string, minSize int) (graph.CommunityResult, error) {
