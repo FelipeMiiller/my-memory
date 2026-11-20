@@ -339,6 +339,22 @@ describe("schemas zod do contrato MCP", () => {
     }
   })
 
+  it("memory_visualize_graph aceita payload com repository", () => {
+    const resultado = visualizeGraphSchema.safeParse({
+      scope: "central",
+      repository: "repo_central",
+      total_nodes: 133,
+      total_edges: 621,
+      hub_count: 111,
+      density: 0.035,
+    })
+
+    expect(resultado.success).toBe(true)
+    if (resultado.success) {
+      expect(resultado.data.repository).toBe("repo_central")
+    }
+  })
+
   // ISSUES-019: num vault sem documentos indexados o Health Score não tem
   // denominador e não se aplica. O Go manda `health_score: null` (ou omite a
   // chave). Se a viewer rejeitasse esse payload, o painel do Overview deixaria

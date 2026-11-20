@@ -17,11 +17,12 @@ type GraphViewFunc func(ctx context.Context, repo, rootNode string, maxDepth int
 
 // VisualizeGraphResult é o structuredContent de memory_visualize_graph (ADR-068).
 //
-// structuredContent: {url?: string, path?: string, scope?: string, total_nodes: number, total_edges: number, hub_count: number, density: number, nodes: Node[], edges: Edge[]}
+// structuredContent: {url?: string, path?: string, scope?: string, repository?: string, total_nodes: number, total_edges: number, hub_count: number, density: number, nodes: Node[], edges: Edge[]}
 type VisualizeGraphResult struct {
 	URL        string           `json:"url,omitempty"`
 	Path       string           `json:"path,omitempty"`
 	Scope      string           `json:"scope,omitempty"`
+	Repository string           `json:"repository,omitempty"`
 	TotalNodes int              `json:"total_nodes"`
 	TotalEdges int              `json:"total_edges"`
 	HubCount   int              `json:"hub_count"`
@@ -114,6 +115,9 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 			absPath, _ := filepath.Abs(savedPath)
 			sb.WriteString(fmt.Sprintf("- **Arquivo JSON**: `%s`\n", absPath))
 		}
+		if gv.Repository != "" {
+			sb.WriteString(fmt.Sprintf("- **Repositório**: `%s`\n", gv.Repository))
+		}
 		if gv.Scope != "" {
 			sb.WriteString(fmt.Sprintf("- **Escopo**: `%s`\n", gv.Scope))
 		}
@@ -137,6 +141,7 @@ func NewMemoryVisualizeGraphHandler(gvFn GraphViewFunc, defaultRoot string, base
 
 		structured := VisualizeGraphResult{
 			Scope:      gv.Scope,
+			Repository: gv.Repository,
 			TotalNodes: gv.Stats.TotalNodes,
 			TotalEdges: gv.Stats.TotalEdges,
 			HubCount:   gv.Stats.HubCount,

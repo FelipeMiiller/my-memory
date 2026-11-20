@@ -78,6 +78,7 @@ ALTER TABLE graph_edges ADD COLUMN IF NOT EXISTS epistemic_status TEXT NOT NULL 
 ALTER TABLE graph_edges ADD COLUMN IF NOT EXISTS weight REAL NOT NULL DEFAULT 1.0;
 
 CREATE INDEX IF NOT EXISTS idx_graph_edges_target ON graph_edges(repository, target_id);
+CREATE INDEX IF NOT EXISTS idx_graph_edges_relation ON graph_edges(repository, relation);
 CREATE INDEX IF NOT EXISTS idx_chunks_fts ON chunks USING gin(to_tsvector('simple', content));
 
 -- Tags literais do documento (ADR-055): a identidade do documento no postgres

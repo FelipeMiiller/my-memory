@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/FelipeMiiller/my-memory/internal/config"
 	"github.com/FelipeMiiller/my-memory/internal/db"
 	"github.com/FelipeMiiller/my-memory/internal/graphview"
 	"github.com/FelipeMiiller/my-memory/internal/store"
@@ -100,9 +101,20 @@ func runGraphCLI(ctx context.Context, defaultRepo string, args []string) error {
 		}
 		defer pgStore.Close()
 
-		gv, err = graphview.BuildFromPostgres(ctx, pgStore, resolvedRepo, *rootNode, *depth, *scope)
+		repoForGraph := resolvedRepo
+		if *targetRepo == "" && *scope == "central" {
+			repoForGraph = config.CentralRepoID
+		}
+
+		gv, err = graphview.BuildFromPostgres(ctx, pgStore, repoForGraph, *rootNode, *depth, *scope)
 		if err != nil {
 			return fmt.Errorf("falha ao construir grafo a partir do PostgreSQL: %w", err)
+		}
+		if *scope == "central" && repoForGraph == config.CentralRepoID && gv.Stats.TotalNodes == 0 && resolvedRepo != "" && resolvedRepo != config.CentralRepoID {
+			gv, err = graphview.BuildFromPostgres(ctx, pgStore, resolvedRepo, *rootNode, *depth, *scope)
+			if err != nil {
+				return fmt.Errorf("falha ao construir grafo a partir do PostgreSQL: %w", err)
+			}
 		}
 	} else {
 		database, err := db.InitDB(resolvedDB)

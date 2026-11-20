@@ -119,8 +119,9 @@ function GraphRoute() {
           <ToolPayload result={graph.data}>
             {(result) => (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
                   <Stat label="Escopo" value={result.scope ?? activeScope} />
+                  <Stat label="Repositório" value={result.repository || (activeScope === "central" ? "repo_central" : "repositório")} />
                   <Stat label="Nós" value={result.total_nodes} />
                   <Stat label="Arestas" value={result.total_edges} />
                   <Stat label="Hubs" value={result.hub_count} />

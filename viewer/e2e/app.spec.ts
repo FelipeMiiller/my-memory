@@ -30,13 +30,66 @@ test.describe("My-Memory Dashboard E2E", () => {
     const canvas = page.locator("canvas")
     await expect(canvas).toBeVisible({ timeout: 15000 })
 
-    // Alternar para o escopo do repositório (Código / AST)
+    // Valida que o escopo inicial é 'central' e o repositório é 'repo_central'
+    const scopeStat = page.locator("div:has(> p:text-is('Escopo')) >> p").nth(1)
+    const repoStat = page.locator("div:has(> p:text-is('Repositório')) >> p").nth(1)
+    const nodesStat = page.locator("div:has(> p:text-is('Nós')) >> p").nth(1)
+    const edgesStat = page.locator("div:has(> p:text-is('Arestas')) >> p").nth(1)
+
+    await expect(scopeStat).toHaveText("central", { timeout: 10000 })
+    await expect(repoStat).toHaveText(/repo_central/i)
+    const centralNodesText = await nodesStat.innerText()
+    const centralEdgesText = await edgesStat.innerText()
+    const centralNodes = parseInt(centralNodesText, 10)
+    const centralEdges = parseInt(centralEdgesText, 10)
+
+    console.log(`[E2E] Cofre Central -> Nós: ${centralNodes}, Arestas: ${centralEdges}, Repositório: repo_central`)
+    expect(centralNodes).toBeGreaterThan(0)
+    expect(centralEdges).toBeGreaterThan(0)
+
+    // Alternar para o escopo do repositório (Código / AST Graphify)
+    // Escuta a requisição MCP correspondente com scope='repo'
+    const repoRequestPromise = page.waitForRequest(
+      (req) =>
+        req.url().includes("/mcp") &&
+        req.postData()?.includes('"scope":"repo"') === true,
+      { timeout: 10000 }
+    )
     await repoBtn.click()
+    await repoRequestPromise
+
+    // Valida que o botão ficou ativo e os tiles de métricas atualizaram para o repo
     await expect(repoBtn).toHaveClass(/bg-background/)
+    await expect(scopeStat).toHaveText("repo", { timeout: 10000 })
+    await expect(repoStat).toHaveText(/repo_e4c8f3b1a2d5/i)
+
+    const repoNodesText = await nodesStat.innerText()
+    const repoEdgesText = await edgesStat.innerText()
+    const repoNodes = parseInt(repoNodesText, 10)
+    const repoEdges = parseInt(repoEdgesText, 10)
+
+    console.log(`[E2E] Repositório Código -> Nós: ${repoNodes}, Arestas: ${repoEdges}, Repositório: repo_e4c8f3b1a2d5`)
+    expect(repoNodes).toBeGreaterThan(0)
+    expect(repoEdges).toBeGreaterThan(0)
+
+    // PROVA DE SEPARAÇÃO: Contagem de nós e arestas é completamente diferente
+    expect(centralNodes).not.toBe(repoNodes)
+    expect(centralEdges).not.toBe(repoEdges)
 
     // Alternar de volta para o cofre central
+    const centralRequestPromise = page.waitForRequest(
+      (req) =>
+        req.url().includes("/mcp") &&
+        req.postData()?.includes('"scope":"central"') === true,
+      { timeout: 10000 }
+    )
     await centralBtn.click()
+    await centralRequestPromise
+
     await expect(centralBtn).toHaveClass(/bg-background/)
+    await expect(scopeStat).toHaveText("central", { timeout: 10000 })
+    await expect(repoStat).toHaveText(/repo_central/i)
+    await expect(nodesStat).toHaveText(centralNodesText)
   })
 
   test("deve navegar para a página de Notas", async ({ page }) => {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -49,11 +50,11 @@ func InferNoteType(id string) string {
 	switch {
 	case strings.HasPrefix(lower, "code:"):
 		return "code"
-	case strings.Contains(lower, "decision") || strings.Contains(lower, "adr"):
+	case strings.Contains(lower, "decision") || strings.Contains(lower, "adr") || strings.Contains(lower, "security"):
 		return "decision"
-	case strings.Contains(lower, "concept"):
+	case strings.Contains(lower, "concept") || strings.Contains(lower, "architecture") || strings.Contains(lower, "pattern"):
 		return "concept"
-	case strings.Contains(lower, "guide") || strings.Contains(lower, "howto") || strings.Contains(lower, "tutorial"):
+	case strings.Contains(lower, "guide") || strings.Contains(lower, "howto") || strings.Contains(lower, "tutorial") || strings.Contains(lower, "standard") || strings.Contains(lower, "tooling"):
 		return "guide"
 	case strings.Contains(lower, "synthes") || strings.Contains(lower, "compiled"):
 		return "synthesis"
@@ -266,7 +267,13 @@ func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth in
 		d := docMap[id]
 		title := d.Title
 		if title == "" {
-			title = id
+			base := filepath.Base(d.ID)
+			base = strings.TrimSuffix(base, ".md")
+			if base != "" && base != "." {
+				title = base
+			} else {
+				title = id
+			}
 		}
 		if strings.HasPrefix(id, "code:") {
 			title = CleanCodeTitle(title)

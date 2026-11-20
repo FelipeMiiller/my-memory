@@ -3287,10 +3287,22 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 		})
 
 		srv.SetGraphViewHandler(func(ctx context.Context, repo, rootNode string, maxDepth int, scope string) (*graphview.GraphView, error) {
-			if repo == "" {
-				repo = defaultRepo
+			targetRepo := repo
+			if targetRepo == "" {
+				if scope == "central" {
+					targetRepo = config.CentralRepoID
+				} else {
+					targetRepo = defaultRepo
+				}
 			}
-			return graphview.BuildFromPostgres(ctx, pgStore, repo, rootNode, maxDepth, scope)
+			gv, err := graphview.BuildFromPostgres(ctx, pgStore, targetRepo, rootNode, maxDepth, scope)
+			if err != nil {
+				return nil, err
+			}
+			if scope == "central" && targetRepo == config.CentralRepoID && gv.Stats.TotalNodes == 0 && defaultRepo != "" && defaultRepo != config.CentralRepoID {
+				return graphview.BuildFromPostgres(ctx, pgStore, defaultRepo, rootNode, maxDepth, scope)
+			}
+			return gv, nil
 		}, servedRootBase)
 
 		srv.SetClustersHandler(func(ctx context.Context, repo string, minSize int) (graph.CommunityResult, error) {
