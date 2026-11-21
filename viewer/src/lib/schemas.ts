@@ -23,9 +23,27 @@ export interface MiniSchema<T> {
 /* health — GET {base}/health                                                  */
 /* -------------------------------------------------------------------------- */
 
+export interface RepositoryItem {
+  id: string
+  name: string
+  scope: string
+  docs_count?: number
+  nodes_count?: number
+  is_default?: boolean
+}
+
+export const repositoryItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  scope: z.string(),
+  docs_count: z.optional(z.number()),
+  nodes_count: z.optional(z.number()),
+  is_default: z.optional(z.boolean()),
+})
+
 /**
  * mcp.HealthResponse (internal/mcp/http_server.go:50)
- * {status, name, version, protocol_version, uptime_seconds, default_repo?, tools_count, active_sessions}
+ * {status, name, version, protocol_version, uptime_seconds, default_repo?, tools_count, active_sessions, repositories?}
  */
 export interface HealthPayload {
   status: string
@@ -36,6 +54,7 @@ export interface HealthPayload {
   default_repo?: string
   tools_count: number
   active_sessions: number
+  repositories?: RepositoryItem[]
 }
 
 export const healthSchema: MiniSchema<HealthPayload> = z.object({
@@ -47,6 +66,7 @@ export const healthSchema: MiniSchema<HealthPayload> = z.object({
   default_repo: z.optional(z.string()),
   tools_count: z.number(),
   active_sessions: z.number(),
+  repositories: z.optional(z.array(repositoryItemSchema)),
 })
 
 /* -------------------------------------------------------------------------- */

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui-kit"
 import { formatPercent, formatScore } from "@/lib/format"
 import { describeUnknownError } from "@/lib/errors"
+import { useViewerStore } from "@/store/viewer-store"
 import {
   useClusters,
   useDegreeHubs,
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/graph")({
 
 function GraphRoute() {
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
-  const [activeScope, setActiveScope] = useState<"central" | "repo" | "all">("central")
+  const { activeScope, setActiveScope } = useViewerStore()
   const degree = useDegreeHubs()
   const pagerank = usePagerankHubs()
   const clusters = useClusters()

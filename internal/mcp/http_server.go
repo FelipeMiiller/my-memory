@@ -24,6 +24,7 @@ type HTTPServer struct {
 	logger      *log.Logger
 	startedAt   time.Time
 	defaultRepo string
+	repoLister  func(ctx context.Context) []RepositorySummary
 	static      *StaticHandler
 
 	// boundAddr é o endereço efetivamente vinculado (host:port), publicado
@@ -44,18 +45,30 @@ type HTTPServerOptions struct {
 	// ServedRoot(".").
 	ServedRoot string
 	Logger     *log.Logger
+	RepoLister func(ctx context.Context) []RepositorySummary
+}
+
+// RepositorySummary descreve um repositório indexado no cofre
+type RepositorySummary struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Scope      string `json:"scope"`
+	DocsCount  int    `json:"docs_count"`
+	NodesCount int    `json:"nodes_count"`
+	IsDefault  bool   `json:"is_default"`
 }
 
 // HealthResponse estrutura os dados retornados pelo endpoint GET /health
 type HealthResponse struct {
-	Status          string  `json:"status"`
-	Name            string  `json:"name"`
-	Version         string  `json:"version"`
-	ProtocolVersion string  `json:"protocol_version"`
-	UptimeSeconds   float64 `json:"uptime_seconds"`
-	DefaultRepo     string  `json:"default_repo,omitempty"`
-	ToolsCount      int     `json:"tools_count"`
-	ActiveSessions  int     `json:"active_sessions"`
+	Status          string              `json:"status"`
+	Name            string              `json:"name"`
+	Version         string              `json:"version"`
+	ProtocolVersion string              `json:"protocol_version"`
+	UptimeSeconds   float64             `json:"uptime_seconds"`
+	DefaultRepo     string              `json:"default_repo,omitempty"`
+	ToolsCount      int                 `json:"tools_count"`
+	ActiveSessions  int                 `json:"active_sessions"`
+	Repositories    []RepositorySummary `json:"repositories,omitempty"`
 }
 
 // NewHTTPServer cria e configura um servidor HTTP para o protocolo MCP
@@ -75,6 +88,7 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 		logger:      logger,
 		startedAt:   time.Now(),
 		defaultRepo: opts.DefaultRepo,
+		repoLister:  opts.RepoLister,
 		sessions:    make(map[string]chan []byte),
 		static:      NewStaticHandler(opts.ServedRoot, logger),
 	}
@@ -265,6 +279,11 @@ func (h *HTTPServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var repos []RepositorySummary
+	if h.repoLister != nil {
+		repos = h.repoLister(r.Context())
+	}
+
 	res := HealthResponse{
 		Status:          "healthy",
 		Name:            h.server.Name(),
@@ -274,6 +293,7 @@ func (h *HTTPServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 		DefaultRepo:     h.defaultRepo,
 		ToolsCount:      len(h.server.GetTools()),
 		ActiveSessions:  h.activeSessionsCount(),
+		Repositories:    repos,
 	}
 
 	w.Header().Set("Content-Type", "application/json")

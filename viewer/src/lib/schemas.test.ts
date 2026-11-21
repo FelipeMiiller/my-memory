@@ -415,4 +415,42 @@ describe("schemas zod do contrato MCP", () => {
       "health_score com o tipo errado foi aceito"
     ).toBe(false)
   })
+
+  it("healthSchema aceita lista de repositórios", () => {
+    const resultado = healthSchema.safeParse({
+      status: "healthy",
+      name: "my-memory",
+      version: "1.4.0",
+      protocol_version: "2024-11-05",
+      uptime_seconds: 120,
+      default_repo: "repo_e4c8f3b1a2d5",
+      tools_count: 26,
+      active_sessions: 1,
+      repositories: [
+        {
+          id: "repo_central",
+          name: "Cofre Central (Obsidian)",
+          scope: "central",
+          docs_count: 108,
+          nodes_count: 133,
+          is_default: false,
+        },
+        {
+          id: "repo_e4c8f3b1a2d5",
+          name: "Repositório Local",
+          scope: "repo",
+          docs_count: 350,
+          nodes_count: 3801,
+          is_default: true,
+        },
+      ],
+    })
+
+    expect(resultado.success).toBe(true)
+    if (resultado.success) {
+      expect(resultado.data.repositories).toHaveLength(2)
+      expect(resultado.data.repositories?.[0].scope).toBe("central")
+      expect(resultado.data.repositories?.[1].scope).toBe("repo")
+    }
+  })
 })

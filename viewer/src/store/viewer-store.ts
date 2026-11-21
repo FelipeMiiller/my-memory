@@ -8,6 +8,13 @@ import { create } from "zustand"
  * TanStack Query — misturar os dois é o que produz cache inconsistente.
  */
 export interface ViewerState {
+  /** Repositório ativo selecionado ("repo_central", "repo_e4c8f3b1a2d5", etc.) */
+  activeRepoId: string
+  /** Escopo do repositório ativo ("central" = Obsidian PKM, "repo" = Código AST, "all" = Unificado) */
+  activeScope: "central" | "repo" | "all"
+  /** Estado de visibilidade da sidebar em telas menores ou toggled */
+  sidebarOpen: boolean
+
   /** Path do vault da nota selecionada. Vazio = nenhuma nota selecionada. */
   selectedPath: string
   /** Filtro de extensão ("" = todas). */
@@ -21,6 +28,11 @@ export interface ViewerState {
   /** Nó alvo da análise de impacto (blast radius). */
   impactNode: string
 
+  setActiveRepo: (repoId: string, scope?: "central" | "repo" | "all") => void
+  setActiveScope: (scope: "central" | "repo" | "all") => void
+  setSidebarOpen: (open: boolean) => void
+  toggleSidebar: () => void
+
   selectPath: (path: string) => void
   setExtFilter: (ext: string) => void
   setFolderFilter: (folder: string) => void
@@ -31,12 +43,38 @@ export interface ViewerState {
 }
 
 export const useViewerStore = create<ViewerState>((set) => ({
+  activeRepoId: "repo_central",
+  activeScope: "central",
+  sidebarOpen: true,
+
   selectedPath: "",
   extFilter: "",
   folderFilter: "",
   pathSource: "",
   pathTarget: "",
   impactNode: "",
+
+  setActiveRepo: (repoId, scope) =>
+    set({
+      activeRepoId: repoId,
+      activeScope:
+        scope ??
+        (repoId.includes("central") ? "central" : "repo"),
+    }),
+  setActiveScope: (scope) =>
+    set((state) => ({
+      activeScope: scope,
+      activeRepoId:
+        scope === "central"
+          ? "repo_central"
+          : scope === "repo"
+            ? state.activeRepoId.includes("central")
+              ? "repo_e4c8f3b1a2d5"
+              : state.activeRepoId
+            : state.activeRepoId,
+    })),
+  setSidebarOpen: (open) => set({ sidebarOpen: open }),
+  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 
   selectPath: (path) => set({ selectedPath: path }),
   setExtFilter: (ext) => set({ extFilter: ext }),

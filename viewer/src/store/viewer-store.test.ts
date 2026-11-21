@@ -68,4 +68,22 @@ describe("store Zustand da viewer", () => {
     expect(state.pathTarget).toBe("")
     expect(state.selectedPath).toBe("docs/a.md")
   })
+
+  it("gerencia o repositório e escopo ativos", () => {
+    useViewerStore.getState().setActiveRepo("repo_e4c8f3b1a2d5", "repo")
+    expect(useViewerStore.getState().activeRepoId).toBe("repo_e4c8f3b1a2d5")
+    expect(useViewerStore.getState().activeScope).toBe("repo")
+
+    useViewerStore.getState().setActiveScope("central")
+    expect(useViewerStore.getState().activeRepoId).toBe("repo_central")
+    expect(useViewerStore.getState().activeScope).toBe("central")
+  })
+
+  it("alterna a visibilidade da sidebar", () => {
+    expect(useViewerStore.getState().sidebarOpen).toBe(true)
+    useViewerStore.getState().toggleSidebar()
+    expect(useViewerStore.getState().sidebarOpen).toBe(false)
+    useViewerStore.getState().setSidebarOpen(true)
+    expect(useViewerStore.getState().sidebarOpen).toBe(true)
+  })
 })

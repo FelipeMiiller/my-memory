@@ -5,22 +5,56 @@ test.describe("My-Memory Dashboard E2E", () => {
     await page.goto("/")
     await expect(page).toHaveTitle(/My-Memory/i)
 
-    // Verifica presença da barra de navegação principal
+    // Verifica presença da barra de navegação principal na sidebar
     const nav = page.locator("nav")
     await expect(nav).toBeVisible()
     await expect(page.getByRole("link", { name: /grafo/i })).toBeVisible()
+  })
+
+  test("deve exibir sidebar estilo shadcn/ui e listar repositórios", async ({ page }) => {
+    await page.goto("/")
+
+    // Sidebar deve estar visível
+    const sidebar = page.locator("aside")
+    await expect(sidebar).toBeVisible()
+
+    // Marca my-memory
+    await expect(sidebar.getByRole("link", { name: /my-memory/i })).toBeVisible()
+
+    // Seção de Repositórios na sidebar lista os repositórios detectados
+    await expect(sidebar.getByText("Repositórios").first()).toBeVisible()
+    await expect(sidebar.getByText(/Cofre Central \(Obsidian\)/i).first()).toBeVisible()
+    await expect(sidebar.getByText(/Repositório Local/i).first()).toBeVisible()
+
+    // Testar o Switcher de Repositório (dropdown de alternar repositório)
+    const switcherBtn = sidebar.locator("button[aria-expanded]")
+    await expect(switcherBtn).toBeVisible()
+    await switcherBtn.click()
+
+    // O dropdown de seleção de repositório abre e lista as opções
+    await expect(sidebar.getByText("Alternar Repositório")).toBeVisible()
+    await expect(sidebar.getByText("repo_central").first()).toBeVisible()
+
+    // Clicar no repositório local na lista de repositórios da sidebar
+    const repoItemBtn = sidebar.locator("div:has(> div:text-is('Repositórios')) >> button:has-text('Repositório Local')")
+    await repoItemBtn.click()
+
+    // Valida que o topbar atualizou o repositório ativo e o badge de escopo
+    await expect(page.locator("header").getByText("repo_e4c8f3b1a2d5")).toBeVisible()
+    await expect(page.locator("header").getByText(/Repositório \(Código AST\)/i)).toBeVisible()
   })
 
   test("deve carregar a página do Grafo com separação entre Central e Repositório", async ({ page }) => {
     await page.goto("/graph")
 
     // Painel do Grafo
-    await expect(page.getByText("Grafo interativo")).toBeVisible()
+    await expect(page.getByRole("heading", { name: /grafo interativo/i })).toBeVisible()
 
-    // Botoes de separação de escopo (ADR-061, ADR-062, ADR-068)
-    const centralBtn = page.getByRole("button", { name: /Cofre Central \(Obsidian\)/i })
-    const repoBtn = page.getByRole("button", { name: /Repositório \(Código \/ AST Graphify\)/i })
-    const unificadoBtn = page.getByRole("button", { name: /Unificado/i })
+    // Botoes de separação de escopo no painel do Grafo (ADR-061, ADR-062, ADR-068)
+    const main = page.locator("main")
+    const centralBtn = main.getByRole("button", { name: "Cofre Central (Obsidian)", exact: true })
+    const repoBtn = main.getByRole("button", { name: "Repositório (Código / AST Graphify)", exact: true })
+    const unificadoBtn = main.getByRole("button", { name: "Unificado", exact: true })
 
     await expect(centralBtn).toBeVisible()
     await expect(repoBtn).toBeVisible()

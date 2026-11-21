@@ -1869,3 +1869,40 @@ func (s *PostgresStore) PackContext(ctx context.Context, repo string, rootQuery 
 
 	return graph.PackContext(packNodes, edges, canonicalRoot, opts)
 }
+
+// RepoSummary descreve a contagem de documentos e nós de um repositório indexado no Postgres
+type RepoSummary struct {
+	Repo       string
+	DocsCount  int
+	NodesCount int
+}
+
+// ListRepositories retorna todos os repositórios distintos registrados no Postgres
+func (s *PostgresStore) ListRepositories(ctx context.Context) ([]RepoSummary, error) {
+	query := `
+		SELECT r.repo, COALESCE(d.doc_count, 0), COALESCE(g.node_count, 0)
+		FROM (
+			SELECT DISTINCT repository AS repo FROM documents
+			UNION
+			SELECT DISTINCT repository AS repo FROM graph_nodes
+		) r
+		LEFT JOIN (SELECT repository, count(*) as doc_count FROM documents GROUP BY repository) d ON d.repository = r.repo
+		LEFT JOIN (SELECT repository, count(*) as node_count FROM graph_nodes GROUP BY repository) g ON g.repository = r.repo
+		ORDER BY d.doc_count DESC, r.repo ASC
+	`
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []RepoSummary
+	for rows.Next() {
+		var item RepoSummary
+		if err := rows.Scan(&item.Repo, &item.DocsCount, &item.NodesCount); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, nil
+}

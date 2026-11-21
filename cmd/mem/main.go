@@ -3593,6 +3593,45 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 	}
 
 	if httpAddr != "" {
+		repoLister := func(c context.Context) []mcp.RepositorySummary {
+			var list []mcp.RepositorySummary
+			if pgStore != nil {
+				if repos, err := pgStore.ListRepositories(c); err == nil && len(repos) > 0 {
+					for _, r := range repos {
+						scope := "repo"
+						name := r.Repo
+						if r.Repo == config.CentralRepoID || r.Repo == "central" {
+							scope = "central"
+							name = "Cofre Central (Obsidian)"
+						} else if r.Repo == defaultRepo {
+							name = "Repositório Local (my-memory)"
+						}
+						list = append(list, mcp.RepositorySummary{
+							ID:         r.Repo,
+							Name:       name,
+							Scope:      scope,
+							DocsCount:  r.DocsCount,
+							NodesCount: r.NodesCount,
+							IsDefault:  r.Repo == defaultRepo,
+						})
+					}
+					return list
+				}
+			}
+			list = append(list, mcp.RepositorySummary{
+				ID:        config.CentralRepoID,
+				Name:      "Cofre Central (Obsidian)",
+				Scope:     "central",
+				IsDefault: false,
+			})
+			list = append(list, mcp.RepositorySummary{
+				ID:        defaultRepo,
+				Name:      "Repositório Local (my-memory)",
+				Scope:     "repo",
+				IsDefault: true,
+			})
+			return list
+		}
 
 		httpSrv := mcp.NewHTTPServer(srv, mcp.HTTPServerOptions{
 			Addr:        httpAddr,
@@ -3600,6 +3639,7 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 			DefaultRepo: defaultRepo,
 			ServedRoot:  mcp.ServedRoot(servedRootBase),
 			Logger:      log.New(os.Stderr, "[mcp-http] ", log.LstdFlags),
+			RepoLister:  repoLister,
 		})
 
 		ctxSig, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
