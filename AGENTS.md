@@ -75,6 +75,7 @@ Consulte estes registros antes de sugerir mudanças estruturais:
 * **ADR-060**: Stack do frontend da viewer (TanStack) e a rota de fallback SPA.
 * **ADR-067**: Fallback SPA, structuredContent e Negociação de Protocolo MCP.
 * **ADR-068**: Descontinuação de HTML no Go e Centralização da Visualização de Grafo na SPA React (supersedes ADR-020 e ADR-058).
+* **ADR-069**: Imutabilidade de Markdown pelo MCP, Resolução de Caminhos Relativos e Cérebro no GitHub.
 
 ## 🤖 Habilidades de IA Disponíveis (`.agents/skills/`)
 
