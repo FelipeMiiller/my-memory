@@ -405,6 +405,21 @@ Quando o agente invoca ferramentas de consulta (`memory_search`, `memory_pack_co
 
 ---
 
+## 9. Imutabilidade de Markdown pelo MCP e Caminhos Relativos (Regras 10 e 11)
+
+### 9.1 Imutabilidade dos Arquivos `.md` do Repositório (Regra 10)
+O servidor MCP e os Agentes de IA **NÃO DEVEM** modificar ou sobrescrever diretamente os arquivos `.md` versionados do repositório de código. Em vez disso:
+- O agente/MCP cria uma **Nota de Proposta / Revisão** no PostgreSQL (Cérebro, escopo `repo_central`).
+- A nota referencia explicitamente os arquivos `.md` alvo (ex: `target_files: ["docs/adr/001-sqlite.md"]`), contendo a proposta, contexto e justificativa.
+- Essa proposta aparece na interface web da viewer com banner visual para aprovação humana antes de qualquer mesclagem nos arquivos locais.
+
+### 9.2 Caminhos Estritamente Relativos ao Repositório (Regra 11)
+Todo e qualquer caminho de arquivo (`path`) registrado em notas, metadados, links e consultas **DEVE SER OBRIGATORIAMENTE RELATIVO À RAIZ DO REPOSITÓRIO** (ex.: `docs/adr/001-sqlite.md`, `cmd/mem/main.go`).
+- **NUNCA** utilize caminhos locais absolutos do sistema operacional (`D:\repository\...`, `C:\Users\...`). Caminhos absolutos mudam entre computadores, quebrando a integridade do grafo e a portabilidade multi-ambiente.
+- A configuração do MCP define unicamente o diretório raiz do Cérebro (`cerebro_path`); caminhos complementares são resolvidos dinamicamente (`filepath.Join(cerebroPath, relPath)`).
+
+---
+
 ## Conclusão
 
 Com essas diretrizes no repositório e o arquivo `.memory/config.yaml` ativo, qualquer Agente de IA opera com **visão total do grafo de conhecimento**, sem alucinar dependências e mantendo a documentação sincronizada em tempo real.

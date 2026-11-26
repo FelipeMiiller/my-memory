@@ -118,7 +118,31 @@ Este documento registra os projetos, artigos e ecossistemas de referência que f
 
 ---
 
-### 1.8. [Roadmap Autoral F0-F5](file:///./adr/043-envelope-de-eventos-canonico-event-runtime.md) — Referências por Camada
+### 1.9. [FrankMD](https://github.com/akitaonrails/FrankMD) (`akitaonrails/FrankMD`)
+* **Autor:** Fabio Akita (@akitaonrails)
+* **O que é:** Ambiente minimalista de escrita e notas Markdown web-based com arquitetura local-first e *filesystem-first*, renderização split-view em tempo real, sem dependência ou lock-in em banco de dados e soberania absoluta dos arquivos físicos no disco.
+* **Pontos de inspiração para o My-Memory:**
+  1. **Filesystem como Fonte Canônica e Zero Database Lock-in:**
+     - Os arquivos `.md` físicos no disco são os donos do conteúdo. O banco relacional/vetorial atua exclusivamente como índice de busca acelerada e grafo. Se o banco for apagado, nada é perdido.
+  2. **Live Split-Preview e Autoria Ergonômica:**
+     - Edição com textarea direto sincronizado com pré-visualização renderizada com atalhos de Markdown, headings, callouts, checklist e suporte a wikilinks.
+  3. **Portabilidade Extrema:**
+     - Nenhum caminho proprietário ou dependência de estrutura de banco oculta; pastas e arquivos navegam livremente entre ferramentas (Obsidian, VS Code, terminal).
+
+---
+
+### 1.10. [Obsidian Git](https://github.com/denolehs/obsidian-git) (`denolehs/obsidian-git`)
+* **Autor:** Denis Oles (@denolehs)
+* **O que é:** Plugin oficial da comunidade do Obsidian para backup, versionamento e sincronização contínua de vaults diretamente com repositórios Git remotos (como GitHub).
+* **Pontos de inspiração para o My-Memory:**
+  1. **Sincronização Desacoplada e Backup em Nuvem:**
+     - Manter o Cérebro (Central Vault) em um repositório Git privado dedicado, permitindo histórico atômico de commits, backup seguro e sincronização multi-dispositivo (desktop e mobile).
+  2. **Controle de Acesso e Permissões Seguras:**
+     - Autenticação via Fine-Grained Personal Access Tokens (PAT) com escopo restrito (`Contents: Read and write`) e proteção de credenciais na interface.
+
+---
+
+### 1.11. [Roadmap Autoral F0-F5](file:///./adr/043-envelope-de-eventos-canonico-event-runtime.md) — Referências por Camada
 
 A pesquisa autoral de 2026-09-18 (`pesquisa-infraestrutura-autoral-mymemory.md`) definiu F0-F5 como roadmap pós-v1.4.0 e citou dezenas de projetos externos como inspiração por camada. Esta entry agrega essas referências agrupadas por fase/camada, com breve nota sobre o que cada uma contribuiu. **Para acompanhar o estado de evolução destes projetos, marque esta entry como referência viva — quando algum deles lançar release relevante, vale reler a pesquisa e revisar se o my-memory precisa atualizar contratos.**
 
@@ -254,6 +278,9 @@ Esta entry agrega a análise de 2026-09-21 sobre cinco repositórios candidatos 
 | **Inbox Watcher Multi-formato** | Só `.md` via `internal/watcher/` | **Watcher estendido para `.txt`, `.pdf`, `.png`, `.mp3`** (F2 voz) | `GoogleCloudPlatform/generative-ai` & ADR-017 |
 | **Event Bus/Outbox (F0)** | Sem barramento interno | **Envelope canônico + outbox transacional + replay nativo** (ADR-043) | `nats-io/nats-server`, `zeromq`, `redis/redis` (rejeitados p/ MVP — ver ADR-043 §3.9) |
 | **Threat Model LLM (F5 transversal)** | Sem threat model | **Mapeamento OWASP LLM01-LLM10 → controles no mymemoryd** (ADR-050) | `OWASP LLM Top 10 2026` + `NVIDIA/garak` (scanner externo) |
+| **Autoria & Edição Web** | Apenas leitura estática | **Filesystem-first com Live Split-Preview, atalhos de Markdown e zero DB lock-in** (ADR-069) | `akitaonrails/FrankMD` |
+| **Sincronização do Cérebro** | Armazenamento local avulso | **Repositório Git privado no GitHub com Fine-Grained PAT e proteção por PIN** (ADR-069) | `denolehs/obsidian-git` |
+| **Imutabilidade pelo MCP** | Mutação direta de arquivos | **Notas de Proposta no Postgres com caminhos estritamente relativos** (ADR-069, Regras 10/11) | My-Memory Architecture & ADR-069 |
 
 ← [[README]] · [[COMO_FUNCIONA]]
 

@@ -17,6 +17,7 @@ Este documento é o **mapa central de conhecimento** do projeto **My-Memory**. E
 | **[`docs/AGENT_INTEGRATION_GUIDE.md`](AGENT_INTEGRATION_GUIDE.md)** | Guia para Agentes | Manual completo de integração, comandos CLI, servidor MCP e instruções para `AGENTS.md`. |
 | **[`docs/REFERENCES.md`](REFERENCES.md)** | Arte Prévia & Referências | Referências técnicas e ecossistemas que inspiram e refinam o projeto (`graphify`, `ai-memory`, `obsidian-skills`, `codegraph`, `openviking`, `atlas`). |
 | **[`docs/OBSIDIAN_PARITY_MATRIX.md`](OBSIDIAN_PARITY_MATRIX.md)** | Paridade com o Obsidian | Levantamento completo da distância entre a superfície do Obsidian e o My-Memory, por área, com evidência `caminho:linha`. Medição vigente de 2026-10-22. |
+| **[`docs/CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md`](CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md)** | Extensão Chrome & WSL | Soluções de acesso ao disco para plugins de navegador, transposição da sandbox e integração com WSL2 via `localhost` e `mirrored networking`. |
 
 ---
 
@@ -93,6 +94,8 @@ Decisões registradas no formato padronizado **MADR**:
 * **[`ADR-066`](adr/066-a-identidade-canonica-do-no-no-grafo.md)** — A identidade canônica do nó no grafo é o id do documento — *Aceito — Implementado* (identidade unificada em `documents.id`, resolvedor canônico fuzzy alinhado e reparo do cofre central)
 * **[`ADR-067`](adr/067-mcp-web-viewer-fallback-structured-content-e-protocolo.md)** — MCP Web e Viewer: Regra de Fallback SPA, structuredContent Aditivo e Negociação de Protocolo — *Aceito — Implementado* (barreira de assets no fallback, `structuredContent` em `memory_get_impact`/`memory_find_path` e negociação de protocolo MCP)
 * **[`ADR-068`](adr/068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md)** — Descontinuação de HTML no Go e Centralização da Visualização de Grafo na SPA React — *Aceito — Implementado* (remoção de templates Go e vis-network, visualizador Canvas 2D interativo nativo na rota `/graph` da SPA)
+* **[`ADR-069`](adr/069-imutabilidade-de-arquivos-pelo-mcp-caminhos-relativos-e-cerebro-no-github.md)** — Imutabilidade de Markdown pelo MCP, Resolução de Caminhos Relativos e Cérebro no GitHub — *Aceito — Implementado* (propostas de revisão no PostgreSQL, caminhos estritamente relativos ao repositório, renomeação oficial para Cérebro, editor FrankMD e sincronização GitHub estilo Obsidian Git)
+* **[`ADR-070`](adr/070-extensao-chrome-smart-capture-e-chat-jarvis.md)** — Conversão da Viewer em Extensão Chrome e Assistente Completo Jarvis com Smart Capture — *Aceito — Implementado* (evolução da base React/shadcn da viewer para Side Panel do Chrome, chat com Jarvis, Smart Capture semântica e ASR push-to-talk local)
 
 ### Higiene do índice (PostgreSQL)
 
