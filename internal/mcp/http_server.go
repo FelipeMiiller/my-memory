@@ -33,6 +33,7 @@ type HTTPServer struct {
 
 	mu       sync.RWMutex
 	sessions map[string]chan []byte
+	cortex   *CortexState
 }
 
 // HTTPServerOptions define as configurações para o servidor HTTP MCP
@@ -91,6 +92,7 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 		repoLister:  opts.RepoLister,
 		sessions:    make(map[string]chan []byte),
 		static:      NewStaticHandler(opts.ServedRoot, logger),
+		cortex:      NewCortexState(),
 	}
 
 	mux := http.NewServeMux()
@@ -98,6 +100,16 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 	mux.HandleFunc("/sse", h.handleSSE)
 	mux.HandleFunc("/message", h.handleMessage)
 	mux.HandleFunc("/mcp", h.handleDirectRPC)
+	mux.HandleFunc("/api/cortex/chat", h.handleCortexChat)
+	mux.HandleFunc("/api/cortex/sessions", h.handleCortexSessions)
+	mux.HandleFunc("/api/cortex/tasks", h.handleCortexTasks)
+	mux.HandleFunc("/api/cortex/tasks/action", h.handleCortexTasksAction)
+	mux.HandleFunc("/api/cortex/memory", h.handleCortexMemory)
+	mux.HandleFunc("/api/cortex/skills", h.handleCortexSkills)
+	mux.HandleFunc("/api/cortex/config", h.handleCortexConfig)
+	mux.HandleFunc("/api/cortex/notes/summary", h.handleCortexNotesSummary)
+	mux.HandleFunc("/api/cortex/notes/wikilinks", h.handleCortexNotesWikilinks)
+	mux.HandleFunc("/api/cortex/notes/tags", h.handleCortexNotesTags)
 
 	h.httpServer = &http.Server{
 		Addr:         opts.Addr,
@@ -132,7 +144,17 @@ func (h *HTTPServer) route(mux *http.ServeMux) http.Handler {
 // para preservar o comportamento anterior do mux.
 func isProtocolPath(urlPath string) bool {
 	switch strings.TrimSuffix(urlPath, "/") {
-	case "/health", "/sse", "/message", "/mcp":
+	case "/health", "/sse", "/message", "/mcp",
+		"/api/cortex/chat",
+		"/api/cortex/sessions",
+		"/api/cortex/tasks",
+		"/api/cortex/tasks/action",
+		"/api/cortex/memory",
+		"/api/cortex/skills",
+		"/api/cortex/config",
+		"/api/cortex/notes/summary",
+		"/api/cortex/notes/wikilinks",
+		"/api/cortex/notes/tags":
 		return true
 	}
 	return false
@@ -340,8 +362,8 @@ func (h *HTTPServer) withCORS(next http.Handler) http.Handler {
 			// antes do handler estatico, que e quem a aplica nas demais rotas.
 			applySecurityHeaders(w)
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Cortex-Client")
 
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

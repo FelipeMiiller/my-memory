@@ -68,6 +68,8 @@ type Server struct {
 	tools             []Tool
 	toolHandlers      map[string]ToolHandlerFunc
 	stalenessDetector *staleness.Detector
+	vaultAccess       *VaultAccess
+	proposals         []NoteProposal
 	baseURL           string
 	mu                sync.RWMutex
 	initialized       bool
@@ -175,6 +177,29 @@ func (s *Server) BaseURL() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.baseURL
+}
+
+// VaultAccess retorna os acessos de leitura configurados para o vault, ou nil.
+func (s *Server) VaultAccess() *VaultAccess {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.vaultAccess
+}
+
+// AddProposal registra uma proposta de alteração de Markdown para revisão humana (ADR-069).
+func (s *Server) AddProposal(p NoteProposal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proposals = append(s.proposals, p)
+}
+
+// Proposals retorna uma cópia das propostas registradas nesta instância do servidor.
+func (s *Server) Proposals() []NoteProposal {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]NoteProposal, len(s.proposals))
+	copy(out, s.proposals)
+	return out
 }
 
 // RegisterHandler registra um método JSON-RPC customizado

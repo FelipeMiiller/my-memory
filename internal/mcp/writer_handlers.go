@@ -6,11 +6,68 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/FelipeMiiller/my-memory/internal/compiler"
 	"github.com/FelipeMiiller/my-memory/internal/parser"
 	"github.com/FelipeMiiller/my-memory/internal/writer"
 )
+
+// NoteProposal representa uma proposta de criação/edição de Markdown gerada
+// pelo MCP quando o alvo pertence a um repositório de código (ADR-069).
+type NoteProposal struct {
+	ID         string `json:"id"`
+	Repository string `json:"repository"`
+	TargetPath string `json:"target_path"`
+	Operation  string `json:"operation"`
+	Title      string `json:"title,omitempty"`
+	Heading    string `json:"heading,omitempty"`
+	Content    string `json:"content"`
+	Status     string `json:"status"`
+	CreatedAt  string `json:"created_at"`
+}
+
+// ProposalRecorder registra uma proposta de alteração para revisão humana.
+type ProposalRecorder func(NoteProposal)
+
+// isCodeRepositoryTarget verifica se o repositório alvo é um repositório de código
+// sujeito à imutabilidade de Markdown pelo MCP (ADR-069). Apenas o Cérebro
+// (`repo_central` / `central`) permite escrita direta em `.md`.
+func isCodeRepositoryTarget(repository string) bool {
+	repo := strings.TrimSpace(repository)
+	if repo == "" || repo == "repo_central" || repo == "central" {
+		return false
+	}
+	return true
+}
+
+func recordCodeRepoProposal(recorder ProposalRecorder, repo, targetPath, op, title, heading, content string) CallToolResult {
+	prop := NoteProposal{
+		ID:         newCortexID("prop"),
+		Repository: strings.TrimSpace(repo),
+		TargetPath: targetPath,
+		Operation:  op,
+		Title:      title,
+		Heading:    heading,
+		Content:    content,
+		Status:     "pending_review",
+		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
+	}
+	if recorder != nil {
+		recorder(prop)
+	}
+	msg := fmt.Sprintf(
+		"## 🛡️ Escrita Direta Bloqueada (ADR-069)\n\n"+
+			"O repositório `%s` é um repositório de código imutável pelo MCP. "+
+			"Nenhuma alteração foi gravada em disco.\n\n"+
+			"- **Proposta ID:** `%s`\n"+
+			"- **Arquivo Alvo:** `%s`\n"+
+			"- **Operação:** `%s`\n"+
+			"- **Status:** `%s` (aguardando revisão humana no Cérebro)",
+		prop.Repository, prop.ID, prop.TargetPath, prop.Operation, prop.Status,
+	)
+	return NewStructuredResult(msg, prop)
+}
 
 // RawRelation auxilia o unmarshaling de relações em tools/call
 type RawRelation struct {
@@ -20,6 +77,11 @@ type RawRelation struct {
 
 // NewMemoryWriteNoteHandler cria o handler executor para memory_write_note
 func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot string) ToolHandlerFunc {
+	return NewMemoryWriteNoteHandlerWithProposals(engine, defaultVaultRoot, nil)
+}
+
+// NewMemoryWriteNoteHandlerWithProposals cria o handler de escrita aplicando imutabilidade ADR-069.
+func NewMemoryWriteNoteHandlerWithProposals(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Path       string        `json:"path"`
@@ -52,6 +114,10 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 		}
 		if strings.TrimSpace(raw.Content) == "" {
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
+		}
+
+		if isCodeRepositoryTarget(raw.Repository) {
+			return recordCodeRepoProposal(recorder, raw.Repository, raw.Path, "write", raw.Title, "", raw.Content), nil
 		}
 
 		vRoot := defaultVaultRoot
@@ -142,6 +208,11 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 
 // NewMemoryAppendSectionHandler cria o handler executor para memory_append_section
 func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot string) ToolHandlerFunc {
+	return NewMemoryAppendSectionHandlerWithProposals(engine, defaultVaultRoot, nil)
+}
+
+// NewMemoryAppendSectionHandlerWithProposals cria o handler de append aplicando imutabilidade ADR-069.
+func NewMemoryAppendSectionHandlerWithProposals(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Path            string `json:"path"`
@@ -169,6 +240,10 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 		}
 		if strings.TrimSpace(raw.Content) == "" {
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
+		}
+
+		if isCodeRepositoryTarget(raw.Repository) {
+			return recordCodeRepoProposal(recorder, raw.Repository, raw.Path, "append", "", raw.Heading, raw.Content), nil
 		}
 
 		createIfMissing := true
@@ -234,6 +309,11 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 
 // NewMemoryCompileNoteHandler cria o handler executor para memory_compile_note (Compile-not-Retrieve)
 func NewMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string) ToolHandlerFunc {
+	return NewMemoryCompileNoteHandlerWithProposals(engine, searchFn, defaultVaultRoot, nil)
+}
+
+// NewMemoryCompileNoteHandlerWithProposals cria o handler de compilação aplicando imutabilidade ADR-069.
+func NewMemoryCompileNoteHandlerWithProposals(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Topic      string        `json:"topic"`
@@ -261,6 +341,10 @@ func NewMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 		}
 		if strings.TrimSpace(raw.TargetPath) == "" {
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'target_path' é obrigatório", nil)
+		}
+
+		if isCodeRepositoryTarget(raw.Repository) {
+			return recordCodeRepoProposal(recorder, raw.Repository, raw.TargetPath, "compile", raw.Title, "", raw.Topic), nil
 		}
 
 		searchMode := raw.SearchMode
@@ -358,7 +442,7 @@ func NewMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 
 // SetCompilerEngine registra ou atualiza os executores de escrita e compilação no servidor MCP
 func (s *Server) SetCompilerEngine(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string) {
-	s.RegisterToolHandler("memory_write_note", NewMemoryWriteNoteHandler(engine, defaultVaultRoot))
-	s.RegisterToolHandler("memory_append_section", NewMemoryAppendSectionHandler(engine, defaultVaultRoot))
-	s.RegisterToolHandler("memory_compile_note", NewMemoryCompileNoteHandler(engine, searchFn, defaultVaultRoot))
+	s.RegisterToolHandler("memory_write_note", NewMemoryWriteNoteHandlerWithProposals(engine, defaultVaultRoot, s.AddProposal))
+	s.RegisterToolHandler("memory_append_section", NewMemoryAppendSectionHandlerWithProposals(engine, defaultVaultRoot, s.AddProposal))
+	s.RegisterToolHandler("memory_compile_note", NewMemoryCompileNoteHandlerWithProposals(engine, searchFn, defaultVaultRoot, s.AddProposal))
 }

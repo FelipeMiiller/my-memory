@@ -303,6 +303,11 @@ func NewMemoryFileMetadataHandler(docFn VaultDocumentFunc) ToolHandlerFunc {
 // NewServer já publica os schemas; aqui entram só os executores, com o acesso
 // ao índice resolvido para o engine configurado.
 func (s *Server) SetVaultAccess(access VaultAccess) {
+	s.mu.Lock()
+	cp := access
+	s.vaultAccess = &cp
+	s.mu.Unlock()
+
 	s.RegisterToolHandler(ToolMemoryListFiles.Name, NewMemoryListFilesHandler(access.ListDocuments))
 	s.RegisterToolHandler(ToolMemoryReadNote.Name, NewMemoryReadNoteHandler(access.FindDocument, access.ReadContent))
 	s.RegisterToolHandler(ToolMemoryNoteOutline.Name, NewMemoryNoteOutlineHandler(access.FindDocument, access.ReadContent, access.ParseHeadings))
