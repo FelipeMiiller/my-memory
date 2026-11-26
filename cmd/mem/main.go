@@ -3602,7 +3602,7 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 						name := r.Repo
 						if r.Repo == config.CentralRepoID || r.Repo == "central" {
 							scope = "central"
-							name = "Cofre Central (Obsidian)"
+							name = "Cérebro (Obsidian)"
 						} else if r.Repo == defaultRepo {
 							name = "Repositório Local (my-memory)"
 						}
@@ -3620,7 +3620,7 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 			}
 			list = append(list, mcp.RepositorySummary{
 				ID:        config.CentralRepoID,
-				Name:      "Cofre Central (Obsidian)",
+				Name:      "Cérebro (Obsidian)",
 				Scope:     "central",
 				IsDefault: false,
 			})

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -152,17 +153,66 @@ func NewManager(memoryDir, profile string, db *sql.DB) *Manager {
 	return m
 }
 
-// Run blocks until ctx is cancelled. It does NOT install signal
-// handlers — the binary's main() owns those and wires them via
-// signal.NotifyContext. Returns ctx.Err().
-//
-// T1 only blocks on ctx; T2 wires in the worker goroutines and the
-// heartbeat supervisor. The method is safe to call exactly once per
-// Manager; subsequent calls return ctx.Err() immediately.
+// Run executa o loop de gerenciamento ativo dos workers declarados no profile
+// ou registrados via RegisterSpec até que ctx seja cancelado (ADR-042).
+// Ao encerrar, para graciosamente todos os workers ativos antes de fechar done.
 func (m *Manager) Run(ctx context.Context) error {
 	defer close(m.done)
-	<-ctx.Done()
-	return ctx.Err()
+
+	specs := m.collectSpecsForRun()
+	if len(specs) > 0 {
+		if err := m.StartAll(ctx, specs); err != nil {
+			m.stopAllWorkers()
+			return err
+		}
+	}
+
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			m.stopAllWorkers()
+			return ctx.Err()
+		case <-ticker.C:
+			for _, id := range m.ActiveWorkers() {
+				_, _ = m.Health(id)
+			}
+		}
+	}
+}
+
+func (m *Manager) collectSpecsForRun() []WorkerSpec {
+	m.mu.Lock()
+	specs := make([]WorkerSpec, 0, len(m.workers))
+	for _, s := range m.workers {
+		specs = append(specs, s)
+	}
+	m.mu.Unlock()
+
+	if len(specs) > 0 {
+		return specs
+	}
+
+	if m.memoryDir != "" && m.profile != "" {
+		profilePath := filepath.Join(m.memoryDir, "profiles", m.profile+".yaml")
+		if prof, err := LoadProfile(profilePath); err == nil && prof != nil {
+			for _, s := range prof.EffectiveWorkers() {
+				m.RegisterSpec(s)
+				specs = append(specs, s)
+			}
+		}
+	}
+	return specs
+}
+
+func (m *Manager) stopAllWorkers() {
+	for _, id := range m.ActiveWorkers() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = m.Stop(stopCtx, id, 2*time.Second)
+		cancel()
+	}
 }
 
 // Done returns a channel that is closed when Run() returns. Used

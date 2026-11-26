@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/FelipeMiiller/my-memory/internal/db"
 	"github.com/FelipeMiiller/my-memory/internal/supervisor"
 )
 
@@ -89,7 +90,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
-	mgr := supervisor.NewManager(*memoryDir, *profile, nil)
+	dbPath := filepath.Join(*memoryDir, "memory.db")
+	database, err := db.InitDB(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "mymemoryd: init db: %v\n", err)
+		return exitGenericError
+	}
+	defer func() {
+		_ = database.Close()
+	}()
+
+	mgr := supervisor.NewManager(*memoryDir, *profile, database)
 
 	// Wire signals through context so manager.Run() can block on it
 	// without owning signal.Notify itself.
