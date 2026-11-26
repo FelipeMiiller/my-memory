@@ -175,6 +175,20 @@ CREATE TABLE IF NOT EXISTS document_properties (
     PRIMARY KEY (document_id, key)
 );
 CREATE INDEX IF NOT EXISTS idx_document_properties_key ON document_properties(key);
+
+-- Propostas de alteração de Markdown pelo MCP (ADR-069, ADR-073)
+CREATE TABLE IF NOT EXISTS note_proposals (
+    id TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    target_files TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    heading TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending_review',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_proposals_repo_created ON note_proposals(repository, created_at);
 `
 
 const FallbackSchema = `
@@ -349,4 +363,18 @@ CREATE TABLE IF NOT EXISTS document_properties (
     PRIMARY KEY (document_id, key)
 );
 CREATE INDEX IF NOT EXISTS idx_document_properties_key ON document_properties(key);
+
+-- Propostas de alteração de Markdown pelo MCP (ADR-069, ADR-073)
+CREATE TABLE IF NOT EXISTS note_proposals (
+    id TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    target_files TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    heading TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending_review',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_proposals_repo_created ON note_proposals(repository, created_at);
 `
