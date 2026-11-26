@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { callTool, getHealth } from "./mcp-client"
 import type {
   CodeNeighborsResponse,
@@ -34,6 +34,7 @@ import {
   pathSchema,
   readNoteSchema,
   visualizeGraphSchema,
+  writeNoteSchema,
 } from "./schemas"
 
 /**
@@ -277,5 +278,48 @@ export function useCodeNeighbors(
       ),
     enabled: symbol.trim() !== "",
     staleTime: 30_000,
+  })
+}
+
+export interface WriteNoteVariables {
+  path: string
+  title?: string
+  content: string
+  tags?: string[]
+  noteType?: string
+  overwrite?: boolean
+  repository?: string
+}
+
+/**
+ * Grava ou atualiza uma nota no vault chamando a tool MCP `memory_write_note`.
+ * Dispara reindexação automática no backend e invalida o cache do TanStack Query.
+ */
+export function useWriteNote() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (variables: WriteNoteVariables) =>
+      callTool("memory_write_note", {
+        path: variables.path,
+        ...(variables.title ? { title: variables.title } : {}),
+        content: variables.content,
+        ...(variables.tags && variables.tags.length > 0
+          ? { tags: variables.tags }
+          : {}),
+        ...(variables.noteType ? { note_type: variables.noteType } : {}),
+        overwrite: variables.overwrite ?? true,
+        ...(variables.repository ? { repository: variables.repository } : {}),
+      }, writeNoteSchema),
+    onSuccess: (_, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ["files"] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.note(vars.path) })
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.metadata(vars.path),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.outline(vars.path),
+      })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.graph })
+    },
   })
 }

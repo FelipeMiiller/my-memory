@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './__root'
 import { Route as IndexRouteImport } from './index'
 import { Route as CodeRouteImport } from './code'
+import { Route as CortexRouteImport } from './cortex'
 import { Route as DriftRouteImport } from './drift'
 import { Route as GraphRouteImport } from './graph'
 import { Route as NotesRouteImport } from './notes'
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const CodeRoute = CodeRouteImport.update({
   id: '/code',
   path: '/code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CortexRoute = CortexRouteImport.update({
+  id: '/cortex',
+  path: '/cortex',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DriftRoute = DriftRouteImport.update({
@@ -44,6 +50,7 @@ const NotesRoute = NotesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/cortex': typeof CortexRoute
   '/drift': typeof DriftRoute
   '/graph': typeof GraphRoute
   '/notes': typeof NotesRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/cortex': typeof CortexRoute
   '/drift': typeof DriftRoute
   '/graph': typeof GraphRoute
   '/notes': typeof NotesRoute
@@ -59,21 +67,23 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/code': typeof CodeRoute
+  '/cortex': typeof CortexRoute
   '/drift': typeof DriftRoute
   '/graph': typeof GraphRoute
   '/notes': typeof NotesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/code' | '/drift' | '/graph' | '/notes'
+  fullPaths: '/' | '/code' | '/cortex' | '/drift' | '/graph' | '/notes'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/code' | '/drift' | '/graph' | '/notes'
-  id: '__root__' | '/' | '/code' | '/drift' | '/graph' | '/notes'
+  to: '/' | '/code' | '/cortex' | '/drift' | '/graph' | '/notes'
+  id: '__root__' | '/' | '/code' | '/cortex' | '/drift' | '/graph' | '/notes'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CodeRoute: typeof CodeRoute
+  CortexRoute: typeof CortexRoute
   DriftRoute: typeof DriftRoute
   GraphRoute: typeof GraphRoute
   NotesRoute: typeof NotesRoute
@@ -93,6 +103,13 @@ declare module '@tanstack/react-router' {
       path: '/code'
       fullPath: '/code'
       preLoaderRoute: typeof CodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cortex': {
+      id: '/cortex'
+      path: '/cortex'
+      fullPath: '/cortex'
+      preLoaderRoute: typeof CortexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/drift': {
@@ -122,6 +139,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CodeRoute: CodeRoute,
+  CortexRoute: CortexRoute,
   DriftRoute: DriftRoute,
   GraphRoute: GraphRoute,
   NotesRoute: NotesRoute,

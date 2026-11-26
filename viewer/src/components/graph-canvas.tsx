@@ -6,6 +6,7 @@ export interface GraphCanvasProps {
   nodes: GraphViewNode[]
   edges: GraphViewEdge[]
   onSelectNode?: (node: GraphViewNode) => void
+  onOpenNote?: (nodeId: string) => void
   selectedNodeId?: string | null
   height?: number | string
 }
@@ -32,6 +33,7 @@ export function GraphCanvas({
   nodes,
   edges,
   onSelectNode,
+  onOpenNote,
   selectedNodeId,
   height = 560,
 }: GraphCanvasProps) {
@@ -537,16 +539,19 @@ export function GraphCanvas({
       className="relative w-full rounded-xl border border-border bg-[#090d16] overflow-hidden select-none"
       style={{ height }}
     >
-      {/* Top Toolbar */}
-      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-background/85 backdrop-blur-md border border-border rounded-lg p-1.5 shadow-lg">
+      {/* Top Toolbar (busca rápida) */}
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-2 bg-background/85 backdrop-blur-md border border-border rounded-lg p-1.5 shadow-lg">
         <input
           type="text"
           placeholder="Filtrar nós…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-7 w-36 sm:w-48 rounded-md bg-secondary/60 px-2.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
+          className="h-7 w-32 sm:w-44 rounded-md bg-secondary/60 px-2.5 text-xs text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-1 focus:ring-primary"
         />
-        <div className="h-4 w-px bg-border mx-0.5" />
+      </div>
+
+      {/* Footer Zoom & Reset Controls */}
+      <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-background/85 backdrop-blur-md border border-border rounded-lg p-1 shadow-md">
         <Button
           type="button"
           size="sm"
@@ -573,9 +578,9 @@ export function GraphCanvas({
           variant="outline"
           className="h-7 px-2 text-xs"
           onClick={resetCamera}
-          title="Resetar câmera"
+          title="Redefinir câmera"
         >
-          ⊙
+          Redefinir
         </Button>
       </div>
 
@@ -665,7 +670,11 @@ export function GraphCanvas({
               variant="outline"
               className="h-7 text-xs"
               onClick={() => {
-                window.location.hash = `#/notes?path=${encodeURIComponent(activeNode.id)}`
+                if (onOpenNote) {
+                  onOpenNote(activeNode.id)
+                } else {
+                  window.location.assign(`/notes?path=${encodeURIComponent(activeNode.id)}`)
+                }
               }}
             >
               Abrir nota ↗

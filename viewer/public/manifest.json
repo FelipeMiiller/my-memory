@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "My-Memory | Cortex",
+  "version": "1.0.0",
+  "description": "Extensão do Google Chrome e Assistente Cognitivo do My-Memory para Navegação, Smart Capture e Gestão do Cérebro (Obsidian / PostgreSQL).",
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content-script.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Abrir My-Memory Cortex"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  }
+}

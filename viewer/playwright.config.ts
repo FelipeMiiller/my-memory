@@ -1,22 +1,22 @@
 import { defineConfig, devices } from "@playwright/test"
 
 /**
- * Playwright E2E configuration for My-Memory Dashboard (ADR-059, ADR-060, ADR-068).
- * Tests validate the SPA React dashboard served by the MCP HTTP server.
+ * Playwright E2E configuration for My-Memory Chrome Extension (MV3) (ADR-072 Pilar 2).
+ * Loads the packaged extension from `viewer/dist` in Chromium and tests against
+ * the active MCP server at http://localhost:8080.
  */
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: true,
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
   reporter: "list",
-  timeout: 30000,
+  timeout: 30_000,
   expect: {
-    timeout: 10000,
+    timeout: 10_000,
   },
   use: {
-    baseURL: process.env.BASE_URL || "http://127.0.0.1:8080",
     trace: "on-first-retry",
     headless: true,
   },

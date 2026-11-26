@@ -15,13 +15,18 @@ import {
   Moon,
   Laptop,
   Radio,
+  Settings,
+  Lock,
+  Unlock,
 } from "lucide-react"
 import { useHealth } from "@/lib/queries"
 import type { RepositoryItem } from "@/lib/schemas"
 import { useViewerStore } from "@/store/viewer-store"
+import { useAuthStore } from "@/store/auth-store"
 import { useTheme } from "@/components/theme-provider"
 
 const NAV_ITEMS = [
+  { to: "/cortex", label: "Cortex", icon: Sparkles },
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/graph", label: "Grafo", icon: Network },
   { to: "/notes", label: "Notas", icon: FileText },
@@ -36,8 +41,14 @@ export function AppSidebar() {
 
   const { data: health } = useHealth()
   const { theme, setTheme } = useTheme()
-  const { activeRepoId, activeScope, setActiveRepo, sidebarOpen } =
-    useViewerStore()
+  const {
+    activeRepoId,
+    activeScope,
+    setActiveRepo,
+    sidebarOpen,
+    setSettingsOpen,
+  } = useViewerStore()
+  const { isAuthenticated } = useAuthStore()
 
   const [dropdownOpen, setDropdownOpen] = React.useState(false)
   const dropdownRef = React.useRef<HTMLDivElement>(null)
@@ -59,7 +70,7 @@ export function AppSidebar() {
       list = [
         {
           id: "repo_central",
-          name: "Cofre Central (Obsidian)",
+          name: "Cérebro (Obsidian)",
           scope: "central",
           docs_count: 108,
           nodes_count: 133,
@@ -320,6 +331,27 @@ export function AppSidebar() {
             <span className="font-mono">Postgres (pgvector)</span>
           </div>
         </div>
+
+        {/* Botão de Configurações do Cérebro */}
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          className="flex w-full items-center justify-between rounded-lg border border-sidebar-border bg-sidebar-accent/40 px-3 py-2 text-xs font-medium text-sidebar-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <Settings className="h-4 w-4 text-primary" />
+            <span>Configurações</span>
+          </div>
+          {isAuthenticated ? (
+            <span title="Desbloqueado">
+              <Unlock className="h-3.5 w-3.5 text-emerald-500" />
+            </span>
+          ) : (
+            <span title="Bloqueado por PIN">
+              <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+            </span>
+          )}
+        </button>
 
         {/* Toggle de Tema (Shadcn style) */}
         <div className="flex items-center justify-between rounded-lg border border-sidebar-border bg-sidebar-accent/20 p-1">

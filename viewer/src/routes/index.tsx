@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router"
+import * as React from "react"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
 import { ToolPayload } from "@/components/tool-payload"
 import {
@@ -26,8 +27,19 @@ export const Route = createFileRoute("/")({
 })
 
 function OverviewRoute() {
+  const navigate = useNavigate()
   const health = useHealth()
   const doctor = useDoctor()
+
+  React.useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      (window.location.protocol === "chrome-extension:" ||
+        window.location.search.includes("sidepanel=true"))
+    ) {
+      void navigate({ to: "/cortex" })
+    }
+  }, [navigate])
 
   return (
     <div className="space-y-4">

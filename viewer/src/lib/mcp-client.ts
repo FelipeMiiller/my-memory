@@ -64,11 +64,20 @@ function nextRequestId(): number {
   return requestCounter
 }
 
-/** Base URL do MCP, sem barra final. Vazio = mesma origem. */
+/** Base URL do MCP, sem barra final. Vazio = mesma origem (ou localhost:8080 na extensão Chrome). */
 export function mcpBaseUrl(): string {
   const raw = import.meta.env.VITE_MCP_BASE_URL
   const value = typeof raw === "string" ? raw.trim() : ""
-  return value.replace(/\/+$/, "")
+  if (value) return value.replace(/\/+$/, "")
+
+  if (typeof window !== "undefined") {
+    const saved = window.localStorage?.getItem("cortex_mcp_url")?.trim()
+    if (saved) return saved.replace(/\/+$/, "")
+    if (window.location.protocol === "chrome-extension:") {
+      return "http://localhost:8080"
+    }
+  }
+  return ""
 }
 
 /** Monta a URL absoluta de um endpoint do MCP. */

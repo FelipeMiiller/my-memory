@@ -1,9 +1,14 @@
-import { useState, useEffect } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { useState, useEffect, useMemo, lazy, Suspense } from "react"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
+import { ArrowUpRight, ArrowDownLeft, ExternalLink, Filter } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { ToolPayload } from "@/components/tool-payload"
-import { GraphCanvas } from "@/components/graph-canvas"
+
+const GraphCanvas = lazy(() =>
+  import("@/components/graph-canvas").then((m) => ({ default: m.GraphCanvas }))
+)
 import {
   DataTable,
   EmptyState,
@@ -23,20 +28,15 @@ import {
   useVisualizeGraph,
 } from "@/lib/queries"
 
-/**
- * Grafo: visualização interativa em Canvas 2D, nós centrais, comunidades e conexões latentes.
- *
- * Centralização na SPA React (ADR-068): a visualização interativa do grafo com física
- * de forças, pan, zoom, hover tooltip e destaque de nós é renderizada nativamente pelo
- * componente <GraphCanvas />, consumindo `memory_visualize_graph`.
- */
 export const Route = createFileRoute("/graph")({
   component: GraphRoute,
   errorComponent: GraphError,
 })
 
 function GraphRoute() {
+  const navigate = useNavigate()
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
+  const [hiddenTypes, setHiddenTypes] = useState<Record<string, boolean>>({})
   const { activeScope, setActiveScope } = useViewerStore()
   const degree = useDegreeHubs()
   const pagerank = usePagerankHubs()
@@ -46,16 +46,60 @@ function GraphRoute() {
 
   const { mutate: mutateGraph } = graph
 
-  // Carrega automaticamente os dados do grafo ao montar ou trocar de escopo
   useEffect(() => {
     mutateGraph({ scope: activeScope })
   }, [activeScope, mutateGraph])
 
+  function openNoteInEditor(nodeId: string) {
+    void navigate({
+      to: "/notes",
+      search: { path: nodeId, anchor: "", block: "" },
+    })
+  }
+
+  const rawNodes = graph.data?.structured?.nodes ?? []
+  const rawEdges = graph.data?.structured?.edges ?? []
+
+  // Contadores de tipos de nós para filtro à esquerda
+  const typeCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of rawNodes) {
+      const t = n.type || "note"
+      counts.set(t, (counts.get(t) ?? 0) + 1)
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+  }, [rawNodes])
+
+  const filteredNodes = useMemo(
+    () => rawNodes.filter((n) => !hiddenTypes[n.type || "note"]),
+    [rawNodes, hiddenTypes]
+  )
+
+  const filteredEdges = useMemo(() => {
+    const visibleIds = new Set(filteredNodes.map((n) => n.id))
+    return rawEdges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target))
+  }, [rawEdges, filteredNodes])
+
+  const activeNodeObj = useMemo(
+    () => rawNodes.find((n) => n.id === selectedNode) ?? null,
+    [rawNodes, selectedNode]
+  )
+
+  const backlinks = useMemo(() => {
+    if (!selectedNode) return []
+    return rawEdges.filter((e) => e.target === selectedNode)
+  }, [rawEdges, selectedNode])
+
+  const forwardLinks = useMemo(() => {
+    if (!selectedNode) return []
+    return rawEdges.filter((e) => e.source === selectedNode)
+  }, [rawEdges, selectedNode])
+
   return (
     <div className="space-y-4">
       <Panel
-        title="Grafo interativo"
-        description="Visualização em Canvas 2D nativo com física de forças, busca e separação entre Cofre Central e Código (ADR-068)."
+        title="Grafo interativo (Triptych Inspector)"
+        description="Filtros de nós, Canvas 2D com física de forças e inspetor de Backlinks / Forward Links."
         actions={
           <Button
             type="button"
@@ -67,49 +111,29 @@ function GraphRoute() {
           </Button>
         }
       >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
-          <div className="flex items-center gap-1.5 rounded-lg bg-muted/60 p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setActiveScope("central")}
-              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
-                activeScope === "central"
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Cofre Central (Obsidian)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveScope("repo")}
-              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
-                activeScope === "repo"
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Repositório (Código / AST Graphify)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveScope("all")}
-              className={`rounded-md px-3 py-1 font-medium transition-colors cursor-pointer ${
-                activeScope === "all"
-                  ? "bg-background text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Unificado
-            </button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs">
+            {(
+              [
+                { id: "central", label: "Cérebro (Obsidian)" },
+                { id: "repo", label: "Repositório (Código)" },
+                { id: "all", label: "Unificado" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setActiveScope(s.id)}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  activeScope === s.id
+                    ? "bg-background text-foreground shadow-xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {activeScope === "central"
-              ? "Obsidian Knowledge Vault: notas conceituais, ADRs, especificações, wikilinks e tags."
-              : activeScope === "repo"
-                ? "Grafo de Código (Graphify & ai-memory): AST, funções, tipos, imports e chamadas com poda de escala."
-                : "Grafo completo com unificação de conceitos de negócio e código-fonte."}
-          </p>
         </div>
 
         {graph.isPending && !graph.data ? (
@@ -122,28 +146,187 @@ function GraphRoute() {
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
                   <Stat label="Escopo" value={result.scope ?? activeScope} />
-                  <Stat label="Repositório" value={result.repository || (activeScope === "central" ? "repo_central" : "repositório")} />
-                  <Stat label="Nós" value={result.total_nodes} />
-                  <Stat label="Arestas" value={result.total_edges} />
+                  <Stat
+                    label="Repositório"
+                    value={result.repository || (activeScope === "central" ? "repo_central" : "repo")}
+                  />
+                  <Stat label="Nós" value={filteredNodes.length} />
+                  <Stat label="Arestas" value={filteredEdges.length} />
                   <Stat label="Hubs" value={result.hub_count} />
                   <Stat label="Densidade" value={formatScore(result.density)} />
                 </div>
-                <GraphCanvas
-                  nodes={result.nodes ?? []}
-                  edges={result.edges ?? []}
-                  selectedNodeId={selectedNode}
-                  onSelectNode={(node) => setSelectedNode(node.id)}
-                  height={560}
-                />
+
+                {/* Layout Triptych responsivo: 1 coluna no Side Panel 380px, 3 colunas em tela cheia */}
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-[13rem_1fr_17rem]">
+                  {/* Coluna Esquerda: Filtros de Nós + Legenda */}
+                  <div className="rounded-xl border border-border bg-card p-3 space-y-3 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                      <Filter className="h-3.5 w-3.5 text-primary" />
+                      <span>Tipos de Nós</span>
+                    </div>
+
+                    {typeCounts.length === 0 ? (
+                      <p className="text-muted-foreground text-[11px]">Nenhum tipo disponível.</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {typeCounts.map(([type, count]) => {
+                          const visible = !hiddenTypes[type]
+                          return (
+                            <li key={type}>
+                              <label className="flex items-center justify-between gap-2 rounded px-1.5 py-1 hover:bg-accent cursor-pointer">
+                                <span className="flex items-center gap-1.5 truncate">
+                                  <input
+                                    type="checkbox"
+                                    checked={visible}
+                                    onChange={() =>
+                                      setHiddenTypes((prev) => ({
+                                        ...prev,
+                                        [type]: !prev[type],
+                                      }))
+                                    }
+                                    className="accent-primary"
+                                  />
+                                  <span className="truncate">{type}</span>
+                                </span>
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                  {count}
+                                </Badge>
+                              </label>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+
+                    <div className="pt-2 border-t border-border space-y-1.5">
+                      <p className="font-semibold text-foreground">Legenda de Conexões</p>
+                      <div className="space-y-1 text-[11px] text-muted-foreground">
+                        <div className="flex items-center gap-2">
+                          <span className="h-2 w-4 rounded-full bg-purple-500" />
+                          <span>links_to (Wikilink)</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="h-2 w-4 rounded-full bg-emerald-500" />
+                          <span>defines / calls (AST)</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="h-2 w-4 rounded-full bg-amber-500" />
+                          <span>mentions / tag</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Coluna Central: Canvas 2D */}
+                  <div className="min-w-0">
+                    <Suspense fallback={<Loading />}>
+                      <GraphCanvas
+                        nodes={filteredNodes}
+                        edges={filteredEdges}
+                        selectedNodeId={selectedNode}
+                        onSelectNode={(node) => setSelectedNode(node.id)}
+                        onOpenNote={openNoteInEditor}
+                        height={460}
+                      />
+                    </Suspense>
+                  </div>
+
+                  {/* Coluna Direita: Triptych Inspector */}
+                  <div className="rounded-xl border border-border bg-card p-3 space-y-3 text-xs">
+                    <div className="font-semibold text-foreground border-b border-border pb-2">
+                      Triptych Inspector
+                    </div>
+
+                    {!activeNodeObj ? (
+                      <EmptyState message="Clique em um nó no grafo para inspecionar tags, Backlinks e Forward Links." />
+                    ) : (
+                      <div className="space-y-3">
+                        <div>
+                          <p className="font-semibold text-sm text-foreground break-words">
+                            {activeNodeObj.title || activeNodeObj.id}
+                          </p>
+                          <p className="text-[11px] font-mono text-muted-foreground break-all mt-0.5">
+                            {activeNodeObj.id}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            <Badge variant="outline" className="text-[10px]">
+                              {activeNodeObj.type}
+                            </Badge>
+                            {activeNodeObj.tags?.map((t) => (
+                              <Badge key={t} variant="secondary" className="text-[10px]">
+                                #{t}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-full gap-1.5 text-xs"
+                          onClick={() => openNoteInEditor(activeNodeObj.id)}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Abrir Nota no Editor</span>
+                        </Button>
+
+                        <div className="space-y-1.5 pt-2 border-t border-border">
+                          <p className="font-semibold flex items-center gap-1 text-foreground">
+                            <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
+                            <span>Backlinks ({backlinks.length})</span>
+                          </p>
+                          {backlinks.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">Nenhum backlink.</p>
+                          ) : (
+                            <ul className="max-h-32 overflow-y-auto space-y-1">
+                              {backlinks.map((e, i) => (
+                                <li key={`${e.source}-${i}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedNode(e.source)}
+                                    className="w-full text-left rounded px-2 py-1 text-[11px] font-mono hover:bg-accent truncate cursor-pointer"
+                                  >
+                                    {e.source}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 pt-2 border-t border-border">
+                          <p className="font-semibold flex items-center gap-1 text-foreground">
+                            <ArrowUpRight className="h-3.5 w-3.5 text-purple-400" />
+                            <span>Forward Links ({forwardLinks.length})</span>
+                          </p>
+                          {forwardLinks.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">Nenhum forward link.</p>
+                          ) : (
+                            <ul className="max-h-32 overflow-y-auto space-y-1">
+                              {forwardLinks.map((e, i) => (
+                                <li key={`${e.target}-${i}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedNode(e.target)}
+                                    className="w-full text-left rounded px-2 py-1 text-[11px] font-mono hover:bg-accent truncate cursor-pointer"
+                                  >
+                                    {e.target}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </ToolPayload>
         ) : (
           <div className="py-8 text-center">
-            <Button
-              type="button"
-              onClick={() => graph.mutate({ scope: activeScope })}
-            >
+            <Button type="button" onClick={() => graph.mutate({ scope: activeScope })}>
               Carregar Grafo Interativo
             </Button>
           </div>
@@ -223,10 +406,7 @@ function GraphRoute() {
             {(result) => (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat
-                    label="Modularidade (Q)"
-                    value={formatScore(result.modularity)}
-                  />
+                  <Stat label="Modularidade (Q)" value={formatScore(result.modularity)} />
                   <Stat label="Nós" value={result.total_nodes ?? "—"} />
                   <Stat label="Arestas" value={result.total_edges ?? "—"} />
                   <Stat label="Comunidades" value={result.communities.length} />
@@ -235,13 +415,7 @@ function GraphRoute() {
                   <EmptyState message="Nenhuma comunidade com o tamanho mínimo solicitado." />
                 ) : (
                   <DataTable
-                    headers={[
-                      "ID",
-                      "Líder",
-                      "Tamanho",
-                      "Tipo dominante",
-                      "Membros",
-                    ]}
+                    headers={["ID", "Líder", "Tamanho", "Tipo dominante", "Membros"]}
                     rows={result.communities.map((community) => [
                       String(community.id),
                       community.lead_node,

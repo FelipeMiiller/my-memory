@@ -789,3 +789,7 @@ export const codeNeighborsSchema: MiniSchema<CodeNeighborsResponse> = z.object({
   depth: z.number(),
   direction: z.string(),
 })
+
+export const writeNoteSchema: MiniSchema<unknown> = {
+  safeParse: (data: unknown) => ({ success: true, data }),
+}

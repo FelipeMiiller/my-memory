@@ -14,6 +14,8 @@ export interface ViewerState {
   activeScope: "central" | "repo" | "all"
   /** Estado de visibilidade da sidebar em telas menores ou toggled */
   sidebarOpen: boolean
+  /** Estado de abertura do modal de Configurações do Cérebro */
+  settingsOpen: boolean
 
   /** Path do vault da nota selecionada. Vazio = nenhuma nota selecionada. */
   selectedPath: string
@@ -32,6 +34,7 @@ export interface ViewerState {
   setActiveScope: (scope: "central" | "repo" | "all") => void
   setSidebarOpen: (open: boolean) => void
   toggleSidebar: () => void
+  setSettingsOpen: (open: boolean) => void
 
   selectPath: (path: string) => void
   setExtFilter: (ext: string) => void
@@ -46,6 +49,7 @@ export const useViewerStore = create<ViewerState>((set) => ({
   activeRepoId: "repo_central",
   activeScope: "central",
   sidebarOpen: true,
+  settingsOpen: false,
 
   selectedPath: "",
   extFilter: "",
@@ -75,6 +79,7 @@ export const useViewerStore = create<ViewerState>((set) => ({
     })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
 
   selectPath: (path) => set({ selectedPath: path }),
   setExtFilter: (ext) => set({ extFilter: ext }),
