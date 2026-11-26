@@ -178,6 +178,23 @@ CREATE TABLE IF NOT EXISTS code_edges_uncertain (
 ALTER TABLE code_edges_uncertain ADD COLUMN IF NOT EXISTS repository TEXT NOT NULL DEFAULT 'default';
 CREATE INDEX IF NOT EXISTS idx_code_edges_uncertain_src ON code_edges_uncertain(src_symbol_id);
 CREATE INDEX IF NOT EXISTS idx_code_edges_uncertain_conf ON code_edges_uncertain(confidence);
+
+-- Propostas de alteração de Markdown pelo MCP (ADR-069, ADR-073)
+CREATE TABLE IF NOT EXISTS note_proposals (
+    id TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    target_files TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    heading TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending_review',
+    created_at TEXT NOT NULL
+);
+ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS target_files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS heading TEXT NOT NULL DEFAULT '';
+ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending_review';
+CREATE INDEX IF NOT EXISTS idx_note_proposals_repo_created ON note_proposals(repository, created_at);
 `
 
 var _ Store = (*PostgresStore)(nil)
