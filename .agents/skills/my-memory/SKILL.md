@@ -36,8 +36,8 @@ O gate completo de fim de tarefa (benchmarks, smoke test do binário, pipeline C
 ### 2.2 Skills irmãs (repo-local, fora do pacote público)
 
 - [my-memory-format](../../../.agents/skills/my-memory-format/SKILL.md) — canônica de markup: Markdown Obsidian Flavored + JSON Canvas 1.0
-- [create-adr](../../../.agents/skills/create-adr/SKILL.md) — formato MADR
-- [tlc-spec-driven](../../../.agents/skills/tlc-spec-driven/SKILL.md) — Specify → Design → Tasks → Execute
+- [decision-and-adr](../../../.agents/skills/decision-and-adr/SKILL.md) — descoberta de decisões (*grilling*) e formato MADR
+- [spec-driven](../../../.agents/skills/spec-driven/SKILL.md) — Specify → Design → Tasks → Execute
 
 ### 2.3 ADRs vigentes
 

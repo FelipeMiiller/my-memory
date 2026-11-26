@@ -107,18 +107,20 @@ Decisões registradas no formato padronizado **MADR**:
 
 ## 🤖 3. Habilidades de IA Instaladas (`.agents/skills/`)
 
-Habilidades de engenharia de software configuradas no repositório através do `@tech-leads-club/agent-skills`:
+Habilidades de engenharia de software configuradas no repositório:
 
-### 3.1. `create-adr`
-* **Local:** [`.agents/skills/create-adr/`](../.agents/skills/create-adr/)
-* **Descrição:** Guia estruturado para documentar escolhas arquiteturais significativas no formato MADR.
-* **Gatilhos para IAs:** *"crie um adr"*, *"documente essa decisão"*, *"registre por que escolhemos X"*.
+### 3.1. `decision-and-adr`
+* **Local:** [`.agents/skills/decision-and-adr/`](../.agents/skills/decision-and-adr/)
+* **Descrição:** Descoberta estruturada de decisões em aberto (entrevista *grilling* / `/grill-me`) e criação de *Architecture Decision Records* nos formatos **MADR**, **Nygard** e **Y-Statement**.
+* **Gatilhos para IAs:** *"grill"*, *"grill me"*, *"crie um adr"*, *"documente essa decisão"*, *"registre por que escolhemos X"*.
 * **Arquivos chave:**
-  - [`.agents/skills/create-adr/SKILL.md`](../.agents/skills/create-adr/SKILL.md): Instruções operacionais e templates.
-  - [`.agents/skills/create-adr/README.md`](../.agents/skills/create-adr/README.md): Documentação da skill.
+  - [`.agents/skills/decision-and-adr/SKILL.md`](../.agents/skills/decision-and-adr/SKILL.md): Roteador de modos (Descoberta vs. Registro de ADR).
+  - [`.agents/skills/decision-and-adr/references/grilling-interview.md`](../.agents/skills/decision-and-adr/references/grilling-interview.md): Entrevista em árvore de decisões (*design tree*).
+  - [`.agents/skills/decision-and-adr/references/adr-workflow-and-templates.md`](../.agents/skills/decision-and-adr/references/adr-workflow-and-templates.md): Passo a passo e templates MADR/Nygard/Y-Statement.
+  - [`.agents/skills/decision-and-adr/README.md`](../.agents/skills/decision-and-adr/README.md): Documentação da skill.
 
-### 3.2. `tlc-spec-driven`
-* **Local:** [`.agents/skills/tlc-spec-driven/`](../.agents/skills/tlc-spec-driven/)
+### 3.2. `spec-driven`
+* **Local:** [`.agents/skills/spec-driven/`](../.agents/skills/spec-driven/)
 * **Descrição:** Metodologia de desenvolvimento orientada a especificações com 4 fases adaptativas (*Specify → Design → Tasks → Execute*), validação em notação EARS e gates determinísticos em Python.
 * **Gatilhos para IAs:** *"especifique a feature"*, *"planeje tarefas"*, *"implemente com verificação"*, *"valide requisitos"*.
 * **Estrutura interna:**
@@ -132,12 +134,19 @@ Habilidades de engenharia de software configuradas no repositório através do `
 
 > Substitui as antigas skills `memory-md` + `json-canvas`, agora unificadas. Cobre todos os formatos de memória do projeto num único source-of-truth.
 
+### 3.4. `coordinator-workflow`
+* **Local:** [`.agents/skills/coordinator-workflow/`](../.agents/skills/coordinator-workflow/)
+* **Descrição:** Orquestração genérica separando Coordenador (escopo, limites, contratos e auditoria) de Subagentes (pesquisa, execução e Crítico Caixa-Preta *output-only*).
+* **Arquivos chave:**
+  - [`.agents/skills/coordinator-workflow/SKILL.md`](../.agents/skills/coordinator-workflow/SKILL.md): Roteador e fluxo com loop de crítica.
+  - [`.agents/skills/coordinator-workflow/rules/`](../.agents/skills/coordinator-workflow/rules/): Regras de separação de papéis e pedido de skills complementares.
+
 ---
 
 ## 🧭 4. Guia para Agentes de IA (Como Navegar no Repositório)
 
 Ao atuar neste repositório:
 1. **Antes de propor decisões de arquitetura:** Consulte a pasta [`docs/adr/`](adr/) para verificar precedentes estabelecidos.
-2. **Ao registrar novas decisões:** Use a skill [`create-adr`](../.agents/skills/create-adr/SKILL.md) e siga o formato MADR.
-3. **Ao planejar e implementar novas features:** Use a metodologia [`tlc-spec-driven`](../.agents/skills/tlc-spec-driven/SKILL.md) mantendo tarefas atômicas e rastreabilidade de requisitos.
+2. **Ao decidir ou registrar novas decisões:** Use a skill [`decision-and-adr`](../.agents/skills/decision-and-adr/SKILL.md) (entrevista *grilling* para decisões em aberto e formato MADR para registro).
+3. **Ao planejar e implementar novas features:** Use a metodologia [`spec-driven`](../.agents/skills/spec-driven/SKILL.md) mantendo tarefas atômicas e rastreabilidade de requisitos.
 4. **Ao alterar a estrutura do banco ou CLI:** Consulte [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) e [`docs/TURBOQUANT.md`](TURBOQUANT.md).

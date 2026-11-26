@@ -8,7 +8,7 @@ Esta regra complementa `always-test.md` e `always-update-docs-and-specs-on-pr.md
 
 ## 🎯 Gatilhos (quando aplicar)
 
-- Após `tlc-spec-driven` Execute declarar uma task concluída.
+- Após `spec-driven` Execute declarar uma task concluída.
 - Após qualquer mudança de código em `internal/`, `cmd/`, `.memory/`, scripts ou viewers (`graph-v2.html`, etc).
 - Antes de qualquer `git commit` final.
 - Antes de declarar "pronto" / "terminado" para o usuário.
@@ -165,8 +165,8 @@ Se **qualquer item** falhar: **parar**, corrigir, re-rodar este gate do início.
 
 ## 🔗 Integração com Skills
 
-- **`tlc-spec-driven`** → esta regra é invocada automaticamente ao final da fase Execute.
-- **`create-adr`** → usada quando o erro expõe decisão arquitetural (não pra fix trivial).
+- **`spec-driven`** → esta regra é invocada automaticamente ao final da fase Execute.
+- **`decision-and-adr`** → usada quando o erro expõe decisão em aberto (*grilling*) ou decisão arquitetural (não pra fix trivial).
 - **`post-task-validation`** → complementar para apps Next.js/TypeScript; este gate é a versão Go.
 
 ---

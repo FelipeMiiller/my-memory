@@ -19,7 +19,7 @@ Qualquer agente que criar `.md` ou `.canvas` no vault deve seguir estas regras p
 5. **Exportabilidade**: arquivos `.canvas` gerados pelo `mem export --canvas` validam contra a spec 1.0
 
 > [!important]
-> **Esta skill é a fonte de verdade.** Outras skills (create-adr, tlc-spec-driven, my-memory, etc.) referenciam esta. Se houver conflito entre uma skill específica e esta referência, esta ganha.
+> **Esta skill é a fonte de verdade.** Outras skills (decision-and-adr, spec-driven, my-memory, etc.) referenciam esta. Se houver conflito entre uma skill específica e esta referência, esta ganha.
 
 ---
 
@@ -239,8 +239,8 @@ Após editar qualquer `.md` em vault indexado pelo My-Memory:
 
 ## 9. Referências Cruzadas
 
-- **`create-adr`** — referencia esta skill para formatação de frontmatter
-- **`tlc-spec-driven`** — workflow 4-fases, adota este skill para `spec.md` / `tasks.md` / `validation.md`
+- **`decision-and-adr`** — referencia esta skill para formatação de frontmatter
+- **`spec-driven`** — workflow 4-fases, adota este skill para `spec.md` / `tasks.md` / `validation.md`
 - **`my-memory`** — canônica de uso (instalação/configuração); aponta para cá para markup detalhado
 - **ADR-040** — `~/.memory/config.yaml` global (storage)
 - **ADR-041** — tags sem casa removidas do grafo (decisão que motivou §6.3)

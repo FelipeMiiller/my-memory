@@ -28,11 +28,11 @@ Nenhum PR, push ou entrega de funcionalidade é considerado completo se houver d
 
 ### 4. Validação Determinística e Zero Drift
 Antes de realizar o commit final e o push:
-1. **Executar Validadores do TLC**:
+1. **Executar Validadores de Spec/Tasks/State**:
    ```bash
-   python .agents/skills/tlc-spec-driven/scripts/validate_spec.py <feature> --strict
-   python .agents/skills/tlc-spec-driven/scripts/validate_tasks.py <feature> --strict
-   python .agents/skills/tlc-spec-driven/scripts/validate_state.py <feature>
+   python .agents/skills/spec-driven/scripts/validate_spec.py <feature> --strict
+   python .agents/skills/spec-driven/scripts/validate_tasks.py <feature> --strict
+   python .agents/skills/spec-driven/scripts/validate_state.py <feature>
    ```
 2. **Reindexar o Cofre de Memória**:
    ```bash
