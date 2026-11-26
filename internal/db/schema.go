@@ -165,6 +165,16 @@ CREATE TABLE IF NOT EXISTS document_tags (
 );
 CREATE INDEX IF NOT EXISTS idx_document_tags_key ON document_tags(tag_key);
 CREATE INDEX IF NOT EXISTS idx_document_tags_document ON document_tags(document_id);
+
+-- Propriedades estruturadas de frontmatter YAML (ADR-056)
+CREATE TABLE IF NOT EXISTS document_properties (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    value_type TEXT NOT NULL DEFAULT 'string',
+    PRIMARY KEY (document_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_document_properties_key ON document_properties(key);
 `
 
 const FallbackSchema = `
@@ -329,4 +339,14 @@ CREATE TABLE IF NOT EXISTS document_tags (
 );
 CREATE INDEX IF NOT EXISTS idx_document_tags_key ON document_tags(tag_key);
 CREATE INDEX IF NOT EXISTS idx_document_tags_document ON document_tags(document_id);
+
+-- Propriedades estruturadas de frontmatter YAML (ADR-056)
+CREATE TABLE IF NOT EXISTS document_properties (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    value_type TEXT NOT NULL DEFAULT 'string',
+    PRIMARY KEY (document_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_document_properties_key ON document_properties(key);
 `

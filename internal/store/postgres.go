@@ -95,6 +95,17 @@ CREATE TABLE IF NOT EXISTS document_tags (
 CREATE INDEX IF NOT EXISTS idx_document_tags_key ON document_tags(repository, tag_key);
 CREATE INDEX IF NOT EXISTS idx_document_tags_document ON document_tags(repository, document_id);
 
+-- Propriedades estruturadas de frontmatter YAML (ADR-056)
+CREATE TABLE IF NOT EXISTS document_properties (
+    repository TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    value_type TEXT NOT NULL DEFAULT 'string',
+    PRIMARY KEY (repository, document_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_document_properties_key ON document_properties(repository, key);
+
 -- Code AST (ADR-047, ADR-061): o code graph mora no mesmo engine do resto.
 -- Sem estas tabelas o code pipeline escrevia num SQLite local que nada
 -- consultava (CG-05).
