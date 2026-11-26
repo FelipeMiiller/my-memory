@@ -110,6 +110,7 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 	mux.HandleFunc("/api/cortex/notes/summary", h.handleCortexNotesSummary)
 	mux.HandleFunc("/api/cortex/notes/wikilinks", h.handleCortexNotesWikilinks)
 	mux.HandleFunc("/api/cortex/notes/tags", h.handleCortexNotesTags)
+	mux.HandleFunc("/api/cortex/proposals", h.handleCortexProposals)
 
 	h.httpServer = &http.Server{
 		Addr:         opts.Addr,
@@ -154,7 +155,8 @@ func isProtocolPath(urlPath string) bool {
 		"/api/cortex/config",
 		"/api/cortex/notes/summary",
 		"/api/cortex/notes/wikilinks",
-		"/api/cortex/notes/tags":
+		"/api/cortex/notes/tags",
+		"/api/cortex/proposals":
 		return true
 	}
 	return false
@@ -362,7 +364,7 @@ func (h *HTTPServer) withCORS(next http.Handler) http.Handler {
 			// antes do handler estatico, que e quem a aplica nas demais rotas.
 			applySecurityHeaders(w)
 			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Cortex-Client")
 
 			if r.Method == http.MethodOptions {

@@ -3170,6 +3170,7 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 		srv.SetAdvancedSearchHandler(effectiveSearchFunc)
 		syncEngine := compiler.NewSyncEngine(nil, pgStore, emb, nil, defaultRepo)
 		srv.SetCompilerEngine(syncEngine, effectiveSearchFunc, ".")
+		srv.SetDefaultRepository(defaultRepo)
 
 		srv.SetNeighborsHandler(func(ctx context.Context, repo string, nodeID string, maxDepth int) ([]string, error) {
 			if repo == "" {
@@ -3434,6 +3435,7 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 		srv.SetAdvancedSearchHandler(effectiveSearchFunc)
 		syncEngine := compiler.NewSyncEngine(database, nil, emb, tq, defaultRepo)
 		srv.SetCompilerEngine(syncEngine, effectiveSearchFunc, ".")
+		srv.SetDefaultRepository(defaultRepo)
 
 		srv.SetNeighborsHandler(func(ctx context.Context, repo string, nodeID string, maxDepth int) ([]string, error) {
 			return db.GetNodeNeighbors(ctx, database, nodeID, maxDepth)
@@ -3590,6 +3592,8 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 			},
 			ParseHeadings: vaultOutlineHeadings,
 		})
+	} else {
+		srv.SetDefaultRepository(defaultRepo)
 	}
 
 	if httpAddr != "" {

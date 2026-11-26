@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FelipeMiiller/my-memory/internal/compiler"
+	"github.com/FelipeMiiller/my-memory/internal/db"
 	"github.com/FelipeMiiller/my-memory/internal/store"
 )
 
@@ -402,6 +404,128 @@ func TestWriterHandlers_ADR069_Immutability(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(tempVault, "notes", "cerebro.md")); statErr != nil {
 		t.Fatalf("arquivo no Cérebro deveria existir no disco: %v", statErr)
+	}
+}
+
+func TestCortex_Proposals_PersistAcrossRestartAndHTTP(t *testing.T) {
+	ctx := context.Background()
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "proposals.db")
+
+	db1, err := db.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("InitDB(db1) falhou: %v", err)
+	}
+
+	srv1 := newTestServer()
+	engine1 := compiler.NewSyncEngine(db1, nil, nil, nil, "repo_abc123")
+	srv1.SetCompilerEngine(engine1, nil, tempDir)
+	srv1.SetDefaultRepository("repo_abc123")
+
+	writeArgs, _ := json.Marshal(map[string]any{
+		"path":       `docs\arch.md`,
+		"title":      "Arquitetura",
+		"content":    "Atualizar diagrama de propostas.",
+		"repository": "repo_abc123",
+	})
+	res, err := srv1.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(writeArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note falhou: %v", err)
+	}
+	callRes := res.(CallToolResult)
+	if callRes.IsError {
+		t.Fatalf("esperava proposta estruturada, obteve erro: %s", callRes.Content[0].Text)
+	}
+	if _, statErr := os.Stat(filepath.Join(tempDir, "docs", "arch.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("arquivo em repo_abc123 não deveria ter sido gravado em disco")
+	}
+
+	// Verifica structuredContent com target_files POSIX relativo e frontmatter de proposta
+	propJSON, err := json.Marshal(callRes.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structuredContent: %v", err)
+	}
+	var prop NoteProposal
+	if err := json.Unmarshal(propJSON, &prop); err != nil {
+		t.Fatalf("unmarshal NoteProposal: %v", err)
+	}
+	if len(prop.TargetFiles) != 1 || prop.TargetFiles[0] != "docs/arch.md" {
+		t.Fatalf("esperava target_files=['docs/arch.md'], obteve %+v", prop.TargetFiles)
+	}
+	for _, marker := range []string{"proposta: true", "target_files:", "#proposta", "Atualizar diagrama de propostas."} {
+		if !strings.Contains(prop.Content, marker) {
+			t.Errorf("conteúdo da proposta deve conter %q, obteve:\n%s", marker, prop.Content)
+		}
+	}
+
+	_ = db1.Close()
+
+	// Simula reinício completo abrindo segunda conexão e segunda instância do Server
+	db2, err := db.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("InitDB(db2) falhou: %v", err)
+	}
+	defer db2.Close()
+
+	srv2 := newTestServer()
+	engine2 := compiler.NewSyncEngine(db2, nil, nil, nil, "repo_abc123")
+	srv2.SetCompilerEngine(engine2, nil, tempDir)
+	srv2.SetDefaultRepository("repo_abc123")
+
+	persisted := srv2.Proposals()
+	if len(persisted) != 1 || persisted[0].ID != prop.ID {
+		t.Fatalf("esperava proposta %s persistida após reinício, obteve %+v", prop.ID, persisted)
+	}
+	if len(persisted[0].TargetFiles) != 1 || persisted[0].TargetFiles[0] != "docs/arch.md" {
+		t.Fatalf("target_files após reinício incorreto: %+v", persisted[0].TargetFiles)
+	}
+
+	// Verifica endpoint GET /api/cortex/proposals
+	httpSrv := NewHTTPServer(srv2, HTTPServerOptions{Addr: ":0", CORSEnabled: true, DefaultRepo: "repo_abc123"})
+	ts := httptest.NewServer(httpSrv.httpServer.Handler)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/cortex/proposals")
+	if err != nil {
+		t.Fatalf("GET /api/cortex/proposals falhou: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("esperado 200 OK em /api/cortex/proposals, obteve %d", resp.StatusCode)
+	}
+
+	var listPayload struct {
+		Proposals []NoteProposal `json:"proposals"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listPayload); err != nil {
+		t.Fatalf("decode /api/cortex/proposals: %v", err)
+	}
+	if len(listPayload.Proposals) != 1 || len(listPayload.Proposals[0].TargetFiles) != 1 || listPayload.Proposals[0].TargetFiles[0] != "docs/arch.md" {
+		t.Fatalf("payload HTTP inesperado: %+v", listPayload.Proposals)
+	}
+
+	// Verifica PATCH /api/cortex/proposals atualizando status com persistência
+	patchBody, _ := json.Marshal(map[string]string{
+		"id":     prop.ID,
+		"status": "approved",
+	})
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/cortex/proposals", bytes.NewReader(patchBody))
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchResp, err := http.DefaultClient.Do(patchReq)
+	if err != nil {
+		t.Fatalf("PATCH /api/cortex/proposals falhou: %v", err)
+	}
+	patchResp.Body.Close()
+	if patchResp.StatusCode != http.StatusOK {
+		t.Fatalf("esperado 200 OK no PATCH, obteve %d", patchResp.StatusCode)
+	}
+
+	afterPatch := srv2.Proposals()
+	if len(afterPatch) != 1 || afterPatch[0].Status != "approved" {
+		t.Fatalf("esperava status approved persistido, obteve %+v", afterPatch)
 	}
 }
 

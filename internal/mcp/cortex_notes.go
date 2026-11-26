@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -209,6 +211,106 @@ func (h *HTTPServer) handleCortexNotesTags(w http.ResponseWriter, r *http.Reques
 			"key":  tagKey,
 			"tags": updated,
 		})
+
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "Método não permitido")
+	}
+}
+
+// handleCortexProposals gerencia GET/POST/PATCH /api/cortex/proposals (ADR-069, ADR-073).
+func (h *HTTPServer) handleCortexProposals(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		repo := strings.TrimSpace(r.URL.Query().Get("repository"))
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		proposals, err := h.server.ListProposals(r.Context(), repo, status)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if proposals == nil {
+			proposals = []NoteProposal{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"proposals": proposals})
+
+	case http.MethodPatch:
+		var req struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		}
+		if err := readJSONBody(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+			return
+		}
+		id := strings.TrimSpace(req.ID)
+		status := strings.TrimSpace(req.Status)
+		if id == "" || status == "" {
+			writeJSONError(w, http.StatusBadRequest, "Campos 'id' e 'status' são obrigatórios")
+			return
+		}
+		if err := h.server.UpdateProposalStatus(r.Context(), id, status); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeJSONError(w, http.StatusNotFound, "Proposta não encontrada")
+				return
+			}
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"updated": true, "id": id, "status": status})
+
+	case http.MethodPost:
+		var req struct {
+			ID          string   `json:"id"`
+			Repository  string   `json:"repository"`
+			TargetFiles []string `json:"target_files"`
+			TargetPath  string   `json:"target_path"`
+			Operation   string   `json:"operation"`
+			Title       string   `json:"title"`
+			Heading     string   `json:"heading"`
+			Content     string   `json:"content"`
+			Status      string   `json:"status"`
+		}
+		if err := readJSONBody(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+			return
+		}
+		// Status update shorthand via POST {"id": "...", "status": "..."}
+		if strings.TrimSpace(req.ID) != "" && strings.TrimSpace(req.Status) != "" &&
+			strings.TrimSpace(req.Operation) == "" && len(req.TargetFiles) == 0 && strings.TrimSpace(req.TargetPath) == "" {
+			if err := h.server.UpdateProposalStatus(r.Context(), req.ID, req.Status); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					writeJSONError(w, http.StatusNotFound, "Proposta não encontrada")
+					return
+				}
+				writeJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"updated": true, "id": strings.TrimSpace(req.ID), "status": strings.TrimSpace(req.Status)})
+			return
+		}
+
+		prop := NoteProposal{
+			ID:          req.ID,
+			Repository:  req.Repository,
+			TargetFiles: req.TargetFiles,
+			TargetPath:  req.TargetPath,
+			Operation:   req.Operation,
+			Title:       req.Title,
+			Heading:     req.Heading,
+			Content:     req.Content,
+			Status:      req.Status,
+		}
+		norm, err := normalizeNoteProposal(prop)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		norm.Content = formatProposalMarkdown(norm)
+		if err := h.server.AddProposalWithError(norm); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, norm)
 
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "Método não permitido")

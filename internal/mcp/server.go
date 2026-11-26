@@ -2,14 +2,18 @@ package mcp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/FelipeMiiller/my-memory/internal/db"
 	"github.com/FelipeMiiller/my-memory/internal/staleness"
+	"github.com/FelipeMiiller/my-memory/internal/store"
 )
 
 // ProtocolVersion versÃ£o do protocolo MCP suportada
@@ -70,6 +74,9 @@ type Server struct {
 	stalenessDetector *staleness.Detector
 	vaultAccess       *VaultAccess
 	proposals         []NoteProposal
+	proposalPG        *store.PostgresStore
+	proposalSQLite    *sql.DB
+	defaultRepository string
 	baseURL           string
 	mu                sync.RWMutex
 	initialized       bool
@@ -104,9 +111,9 @@ func NewServer(name, version string, in io.Reader, out io.Writer, errLog io.Writ
 	s.RegisterTool(ToolMemoryGetHubs, NewMemoryGetHubsHandler(nil))
 	s.RegisterTool(ToolMemoryGetInsights, NewMemoryGetInsightsHandler(nil))
 	s.RegisterTool(ToolMemoryDoctor, NewMemoryDoctorHandler(nil, nil))
-	s.RegisterTool(ToolMemoryWriteNote, NewMemoryWriteNoteHandler(nil, "."))
-	s.RegisterTool(ToolMemoryAppendSection, NewMemoryAppendSectionHandler(nil, "."))
-	s.RegisterTool(ToolMemoryCompileNote, NewMemoryCompileNoteHandler(nil, nil, "."))
+	s.RegisterTool(ToolMemoryWriteNote, newMemoryWriteNoteHandler(nil, ".", s.AddProposal, s.DefaultRepository))
+	s.RegisterTool(ToolMemoryAppendSection, newMemoryAppendSectionHandler(nil, ".", s.AddProposal, s.DefaultRepository))
+	s.RegisterTool(ToolMemoryCompileNote, newMemoryCompileNoteHandler(nil, nil, ".", s.AddProposal, s.DefaultRepository))
 	s.RegisterTool(ToolMemoryVisualizeGraph, NewMemoryVisualizeGraphHandler(nil, ".", s.BaseURL))
 	s.RegisterTool(ToolMemoryGetClusters, NewMemoryGetClustersHandler(nil))
 	s.RegisterTool(ToolMemoryGetImpact, NewMemoryGetImpactHandler(nil))
@@ -186,20 +193,263 @@ func (s *Server) VaultAccess() *VaultAccess {
 	return s.vaultAccess
 }
 
-// AddProposal registra uma proposta de alteração de Markdown para revisão humana (ADR-069).
-func (s *Server) AddProposal(p NoteProposal) {
+// SetDefaultRepository configura o repositório padrão usado pelos handlers de escrita (ADR-069).
+func (s *Server) SetDefaultRepository(repo string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.proposals = append(s.proposals, p)
+	s.defaultRepository = strings.TrimSpace(repo)
 }
 
-// Proposals retorna uma cópia das propostas registradas nesta instância do servidor.
-func (s *Server) Proposals() []NoteProposal {
+// DefaultRepository retorna o repositório padrão configurado no servidor MCP.
+func (s *Server) DefaultRepository() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]NoteProposal, len(s.proposals))
-	copy(out, s.proposals)
+	return s.defaultRepository
+}
+
+// SetProposalBackend configura os bancos de persistência para propostas ADR-069.
+func (s *Server) SetProposalBackend(pgStore *store.PostgresStore, sqliteDB *sql.DB) {
+	if sqliteDB != nil {
+		_ = db.EnsureProposalTables(context.Background(), sqliteDB)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proposalPG = pgStore
+	s.proposalSQLite = sqliteDB
+}
+
+// AddProposal registra uma proposta de alteração de Markdown para revisão humana (ADR-069).
+func (s *Server) AddProposal(p NoteProposal) {
+	if err := s.AddProposalWithError(p); err != nil && s.logger != nil {
+		s.logger.Printf("erro ao persistir proposta %q: %v", p.ID, err)
+	}
+}
+
+// AddProposalWithError valida, normaliza e persiste uma proposta no backend configurado (PostgreSQL/SQLite) ou em RAM como fallback.
+func (s *Server) AddProposalWithError(p NoteProposal) error {
+	norm, err := normalizeNoteProposal(p)
+	if err != nil {
+		return err
+	}
+
+	s.mu.RLock()
+	pg := s.proposalPG
+	sq := s.proposalSQLite
+	s.mu.RUnlock()
+
+	if pg == nil && sq == nil {
+		s.mu.Lock()
+		s.proposals = append(s.proposals, norm)
+		s.mu.Unlock()
+		return nil
+	}
+
+	ctx := context.Background()
+	rec := proposalToRecord(norm)
+	if pg != nil {
+		if err := pg.InsertProposal(ctx, rec); err != nil {
+			return err
+		}
+	}
+	if sq != nil {
+		if err := db.InsertProposal(ctx, sq, rec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListProposals retorna propostas persistidas (filtráveis por repository e status).
+func (s *Server) ListProposals(ctx context.Context, repository, status string) ([]NoteProposal, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	s.mu.RLock()
+	pg := s.proposalPG
+	sq := s.proposalSQLite
+	s.mu.RUnlock()
+
+	if pg != nil {
+		recs, err := pg.ListProposals(ctx, repository, status)
+		if err != nil {
+			return nil, err
+		}
+		return recordsToProposals(recs), nil
+	}
+	if sq != nil {
+		recs, err := db.ListProposals(ctx, sq, repository, status)
+		if err != nil {
+			return nil, err
+		}
+		return recordsToProposals(recs), nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	repoFilter := strings.TrimSpace(repository)
+	statusFilter := strings.TrimSpace(status)
+	out := make([]NoteProposal, 0, len(s.proposals))
+	for _, p := range s.proposals {
+		if repoFilter != "" && p.Repository != repoFilter {
+			continue
+		}
+		if statusFilter != "" && p.Status != statusFilter {
+			continue
+		}
+		out = append(out, cloneNoteProposal(p))
+	}
+	return out, nil
+}
+
+// Proposals retorna uma cópia das propostas registradas nesta instância ou persistidas no banco.
+func (s *Server) Proposals() []NoteProposal {
+	list, err := s.ListProposals(context.Background(), "", "")
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Printf("erro ao listar propostas: %v", err)
+		}
+		return []NoteProposal{}
+	}
+	return list
+}
+
+// UpdateProposalStatus atualiza o status de uma proposta existente no backend configurado.
+func (s *Server) UpdateProposalStatus(ctx context.Context, id, status string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cleanID := strings.TrimSpace(id)
+	cleanStatus := strings.TrimSpace(status)
+	if cleanID == "" || cleanStatus == "" {
+		return fmt.Errorf("id e status são obrigatórios")
+	}
+
+	s.mu.RLock()
+	pg := s.proposalPG
+	sq := s.proposalSQLite
+	s.mu.RUnlock()
+
+	if pg == nil && sq == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i := range s.proposals {
+			if s.proposals[i].ID == cleanID {
+				s.proposals[i].Status = cleanStatus
+				return nil
+			}
+		}
+		return fmt.Errorf("proposta %q não encontrada: %w", cleanID, sql.ErrNoRows)
+	}
+
+	if pg != nil {
+		if err := pg.UpdateProposalStatus(ctx, cleanID, cleanStatus); err != nil {
+			return err
+		}
+	}
+	if sq != nil {
+		if err := db.UpdateProposalStatus(ctx, sq, cleanID, cleanStatus); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func normalizeNoteProposal(p NoteProposal) (NoteProposal, error) {
+	files := p.TargetFiles
+	if len(files) == 0 && strings.TrimSpace(p.TargetPath) != "" {
+		files = []string{p.TargetPath}
+	}
+	rec := store.NoteProposalRecord{
+		ID:          p.ID,
+		Repository:  p.Repository,
+		TargetFiles: files,
+		Operation:   p.Operation,
+		Title:       p.Title,
+		Heading:     p.Heading,
+		Content:     p.Content,
+		Status:      p.Status,
+		CreatedAt:   p.CreatedAt,
+	}
+	if strings.TrimSpace(rec.ID) == "" {
+		rec.ID = newCortexID("prop")
+	}
+	if strings.TrimSpace(rec.Repository) == "" {
+		rec.Repository = "repo_local"
+	}
+	if strings.TrimSpace(rec.Operation) == "" {
+		rec.Operation = "write"
+	}
+	if strings.TrimSpace(rec.CreatedAt) == "" {
+		rec.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	prepared, _, err := store.PrepareProposalRecord(rec)
+	if err != nil {
+		return NoteProposal{}, err
+	}
+	return recordToProposal(prepared), nil
+}
+
+func proposalToRecord(p NoteProposal) store.NoteProposalRecord {
+	files := p.TargetFiles
+	if len(files) == 0 && strings.TrimSpace(p.TargetPath) != "" {
+		files = []string{p.TargetPath}
+	}
+	return store.NoteProposalRecord{
+		ID:          p.ID,
+		Repository:  p.Repository,
+		TargetFiles: append([]string(nil), files...),
+		Operation:   p.Operation,
+		Title:       p.Title,
+		Heading:     p.Heading,
+		Content:     p.Content,
+		Status:      p.Status,
+		CreatedAt:   p.CreatedAt,
+	}
+}
+
+func recordToProposal(rec store.NoteProposalRecord) NoteProposal {
+	files := append([]string(nil), rec.TargetFiles...)
+	if files == nil {
+		files = []string{}
+	}
+	targetPath := ""
+	if len(files) > 0 {
+		targetPath = files[0]
+	}
+	return NoteProposal{
+		ID:          rec.ID,
+		Repository:  rec.Repository,
+		TargetFiles: files,
+		TargetPath:  targetPath,
+		Operation:   rec.Operation,
+		Title:       rec.Title,
+		Heading:     rec.Heading,
+		Content:     rec.Content,
+		Status:      rec.Status,
+		CreatedAt:   rec.CreatedAt,
+	}
+}
+
+func recordsToProposals(recs []store.NoteProposalRecord) []NoteProposal {
+	out := make([]NoteProposal, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, recordToProposal(rec))
+	}
 	return out
+}
+
+func cloneNoteProposal(p NoteProposal) NoteProposal {
+	cp := p
+	if cp.TargetFiles == nil {
+		cp.TargetFiles = []string{}
+	} else {
+		cp.TargetFiles = append([]string(nil), cp.TargetFiles...)
+	}
+	if cp.TargetPath == "" && len(cp.TargetFiles) > 0 {
+		cp.TargetPath = cp.TargetFiles[0]
+	}
+	return cp
 }
 
 // RegisterHandler registra um método JSON-RPC customizado

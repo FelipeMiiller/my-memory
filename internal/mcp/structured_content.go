@@ -105,6 +105,27 @@ func normalizeStructuredContent(structured any) any {
 		normalized.Edges = nonNilSlice(payload.Edges)
 		return &normalized
 
+	case NoteProposal:
+		normalized := payload
+		normalized.TargetFiles = nonNilSlice(payload.TargetFiles)
+		return normalized
+
+	case *NoteProposal:
+		if payload == nil {
+			return payload
+		}
+		normalized := *payload
+		normalized.TargetFiles = nonNilSlice(payload.TargetFiles)
+		return &normalized
+
+	case []NoteProposal:
+		out := make([]NoteProposal, len(payload))
+		for i, p := range payload {
+			p.TargetFiles = nonNilSlice(p.TargetFiles)
+			out[i] = p
+		}
+		return out
+
 	default:
 		return structured
 	}

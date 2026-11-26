@@ -255,6 +255,7 @@ func TestStructuredContentNeverEmitsNullArrays(t *testing.T) {
 		{"impact", &graph.ImpactResult{TargetNode: "doc.md"}, []string{`"nodes":[]`, `"affected_clusters":[]`}},
 		{"path", &graph.PathResult{Source: "A", Target: "B"}, []string{`"nodes":[]`, `"edges":[]`}},
 		{"visualize_graph", &VisualizeGraphResult{}, []string{`"nodes":[]`, `"edges":[]`}},
+		{"proposal", NoteProposal{ID: "p1", Repository: "repo_x", Operation: "write"}, []string{`"target_files":[]`}},
 	}
 
 	for _, tc := range cases {
