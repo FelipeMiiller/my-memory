@@ -144,13 +144,13 @@ Para garantir automaticamente que boot, CORS, chat, captura, editor e grafo func
 
 | Requirement ID | Acceptance Criteria | Component / Path | Status |
 | :--- | :--- | :--- | :--- |
-| REQ-01 | AC-01-01, AC-01-02, AC-01-03 | `viewer/src/router.tsx`, `viewer/src/components/cortex-topbar.tsx`, `viewer/src/components/graph-canvas.tsx` | pending |
-| REQ-02 | AC-02-01, AC-02-02, AC-02-03 | `internal/mcp/http_server.go`, `internal/mcp/cortex_handlers.go`, `internal/mcp/cortex_chat.go`, `internal/mcp/cortex_notes.go` | pending |
-| REQ-03 | AC-03-01, AC-03-02 | `internal/mcp/cortex_chat.go`, `internal/mcp/writer_handlers.go` | pending |
-| REQ-04 | AC-04-01, AC-04-02 | `internal/db/`, `internal/store/`, `cmd/mymemoryd/main.go`, `internal/supervisor/manager.go` | pending |
-| REQ-05 | AC-05-01, AC-05-02 | `viewer/public/manifest.json`, `viewer/public/background.js`, `viewer/public/content-script.js` | pending |
-| REQ-06 | AC-06-01, AC-06-02 | `viewer/src/lib/cortex-client.ts`, `viewer/src/components/cortex-assistant.tsx` | pending |
-| REQ-07 | AC-07-01, AC-07-02 | `viewer/src/routes/notes.tsx` | pending |
-| REQ-08 | AC-08-01, AC-08-02 | `viewer/src/routes/graph.tsx`, `viewer/src/components/graph-canvas.tsx` | pending |
-| REQ-09 | AC-09-01 | `internal/mcp/playwright_sidecar.go` | pending |
-| REQ-10 | AC-10-01 | `viewer/playwright.config.ts`, `viewer/e2e/app.spec.ts` | pending |
+| REQ-01 | AC-01-01, AC-01-02, AC-01-03 | `viewer/src/router.tsx`, `viewer/src/components/cortex-topbar.tsx`, `viewer/src/components/graph-canvas.tsx` | verified |
+| REQ-02 | AC-02-01, AC-02-02, AC-02-03 | `internal/mcp/http_server.go`, `internal/mcp/cortex_handlers.go`, `internal/mcp/cortex_chat.go`, `internal/mcp/cortex_notes.go` | verified |
+| REQ-03 | AC-03-01, AC-03-02 | `internal/mcp/cortex_chat.go`, `internal/mcp/writer_handlers.go` | verified |
+| REQ-04 | AC-04-01, AC-04-02 | `internal/db/`, `internal/store/`, `cmd/mymemoryd/main.go`, `internal/supervisor/manager.go` | verified |
+| REQ-05 | AC-05-01, AC-05-02 | `viewer/public/manifest.json`, `viewer/public/background.js`, `viewer/public/content-script.js` | verified |
+| REQ-06 | AC-06-01, AC-06-02 | `viewer/src/lib/cortex-client.ts`, `viewer/src/components/cortex-assistant.tsx` | verified |
+| REQ-07 | AC-07-01, AC-07-02 | `viewer/src/routes/notes.tsx` | verified |
+| REQ-08 | AC-08-01, AC-08-02 | `viewer/src/routes/graph.tsx`, `viewer/src/components/graph-canvas.tsx` | verified |
+| REQ-09 | AC-09-01 | `internal/mcp/playwright_sidecar.go` | verified |
+| REQ-10 | AC-10-01 | `viewer/playwright.config.ts`, `viewer/e2e/app.spec.ts` | verified |

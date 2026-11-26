@@ -204,6 +204,48 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: validation.md:226 (governanca)
 - last seen: 2026-11-16T17:27:18Z
 
+### L-033 - Every new client module and runtime fallback branch in viewer/src/lib/ must have dedicated Vitest assertions that fail when the fallback URL or request contract breaks
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `viewer` · harmful: 0
+- features: chrome-extension-cortex-assistant
+- evidence: viewer/src/lib/mcp-client.ts:77 (viewer)
+- last seen: 2026-11-26T22:55:53Z
+
+### L-034 - Every MCP write handler sharing a security or immutability guard must be covered by its own unit test asserting direct disk mutation is blocked
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `mcp` · harmful: 0
+- features: mcp-markdown-immutability-and-cerebro
+- evidence: internal/mcp/writer_handlers.go:245 (mcp)
+- last seen: 2026-11-26T22:55:53Z
+
+### L-035 - Auth and PIN stores in viewer/src/store/ must have dedicated unit tests verifying valid login, invalid rejection, and logout session clearing
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `viewer` · harmful: 0
+- features: mcp-markdown-immutability-and-cerebro
+- evidence: viewer/src/store/auth-store.ts:59 (viewer)
+- last seen: 2026-11-26T22:55:54Z
+
+### L-036 - Do not return HTTP 200 echo stubs or RAM-only maps for endpoints whose spec requires persistent storage and tool execution
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `mcp` · harmful: 0
+- features: chrome-extension-cortex-assistant
+- evidence: internal/mcp/cortex_chat.go:90-113 (mcp)
+- last seen: 2026-11-26T22:55:54Z
+
+### L-037 - Store change proposals and persisted metadata in SQLite or PostgreSQL instead of volatile process memory so restarts preserve review state
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `mcp` · harmful: 0
+- features: mcp-markdown-immutability-and-cerebro
+- evidence: internal/mcp/server.go:72 (mcp)
+- last seen: 2026-11-26T22:55:54Z
+
+### L-038 - Keep Go JSON field names and frontend TypeScript request and response schemas strictly aligned with the spec endpoint tables
+- signal: `spec_deviation` · recurrence: 1 feature(s) · scope: `mcp` · harmful: 0
+- features: chrome-extension-cortex-assistant
+- evidence: spec.md:61-72 (mcp)
+- last seen: 2026-11-26T22:55:55Z
+
+### L-039 - Enforce repository-relative paths and explicit central-brain naming uniformly across CLI, MCP handlers, and UI instead of leaving legacy defaults
+- signal: `spec_deviation` · recurrence: 1 feature(s) · scope: `repo` · harmful: 0
+- features: mcp-markdown-immutability-and-cerebro
+- evidence: cmd/mem/main.go:3172 (repo)
+- last seen: 2026-11-26T22:55:55Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

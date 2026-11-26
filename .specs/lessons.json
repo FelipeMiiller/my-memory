@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 33,
+  "next_id": 40,
   "lessons": [
     {
       "id": "L-001",
@@ -582,6 +582,132 @@
       ],
       "created": "2026-11-16T17:31:44Z",
       "last_seen": "2026-11-16T17:31:45Z"
+    },
+    {
+      "id": "L-033",
+      "key": "surviving_mutant::every new client module and runtime fallback branch in viewer src lib must have dedicated vitest assertions that fail when the fallback url or request contract breaks",
+      "text": "Every new client module and runtime fallback branch in viewer/src/lib/ must have dedicated Vitest assertions that fail when the fallback URL or request contract breaks",
+      "signal": "surviving_mutant",
+      "scope": "viewer",
+      "status": "candidate",
+      "features": [
+        "chrome-extension-cortex-assistant"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "viewer/src/lib/mcp-client.ts:77 (viewer)"
+      ],
+      "created": "2026-11-26T22:55:53Z",
+      "last_seen": "2026-11-26T22:55:53Z"
+    },
+    {
+      "id": "L-034",
+      "key": "surviving_mutant::every mcp write handler sharing a security or immutability guard must be covered by its own unit test asserting direct disk mutation is blocked",
+      "text": "Every MCP write handler sharing a security or immutability guard must be covered by its own unit test asserting direct disk mutation is blocked",
+      "signal": "surviving_mutant",
+      "scope": "mcp",
+      "status": "candidate",
+      "features": [
+        "mcp-markdown-immutability-and-cerebro"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "internal/mcp/writer_handlers.go:245 (mcp)"
+      ],
+      "created": "2026-11-26T22:55:53Z",
+      "last_seen": "2026-11-26T22:55:53Z"
+    },
+    {
+      "id": "L-035",
+      "key": "surviving_mutant::auth and pin stores in viewer src store must have dedicated unit tests verifying valid login invalid rejection and logout session clearing",
+      "text": "Auth and PIN stores in viewer/src/store/ must have dedicated unit tests verifying valid login, invalid rejection, and logout session clearing",
+      "signal": "surviving_mutant",
+      "scope": "viewer",
+      "status": "candidate",
+      "features": [
+        "mcp-markdown-immutability-and-cerebro"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "viewer/src/store/auth-store.ts:59 (viewer)"
+      ],
+      "created": "2026-11-26T22:55:54Z",
+      "last_seen": "2026-11-26T22:55:54Z"
+    },
+    {
+      "id": "L-036",
+      "key": "ac_gap::do not return http 200 echo stubs or ram only maps for endpoints whose spec requires persistent storage and tool execution",
+      "text": "Do not return HTTP 200 echo stubs or RAM-only maps for endpoints whose spec requires persistent storage and tool execution",
+      "signal": "ac_gap",
+      "scope": "mcp",
+      "status": "candidate",
+      "features": [
+        "chrome-extension-cortex-assistant"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "internal/mcp/cortex_chat.go:90-113 (mcp)"
+      ],
+      "created": "2026-11-26T22:55:54Z",
+      "last_seen": "2026-11-26T22:55:54Z"
+    },
+    {
+      "id": "L-037",
+      "key": "ac_gap::store change proposals and persisted metadata in sqlite or postgresql instead of volatile process memory so restarts preserve review state",
+      "text": "Store change proposals and persisted metadata in SQLite or PostgreSQL instead of volatile process memory so restarts preserve review state",
+      "signal": "ac_gap",
+      "scope": "mcp",
+      "status": "candidate",
+      "features": [
+        "mcp-markdown-immutability-and-cerebro"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "internal/mcp/server.go:72 (mcp)"
+      ],
+      "created": "2026-11-26T22:55:54Z",
+      "last_seen": "2026-11-26T22:55:54Z"
+    },
+    {
+      "id": "L-038",
+      "key": "spec_deviation::keep go json field names and frontend typescript request and response schemas strictly aligned with the spec endpoint tables",
+      "text": "Keep Go JSON field names and frontend TypeScript request and response schemas strictly aligned with the spec endpoint tables",
+      "signal": "spec_deviation",
+      "scope": "mcp",
+      "status": "candidate",
+      "features": [
+        "chrome-extension-cortex-assistant"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "spec.md:61-72 (mcp)"
+      ],
+      "created": "2026-11-26T22:55:55Z",
+      "last_seen": "2026-11-26T22:55:55Z"
+    },
+    {
+      "id": "L-039",
+      "key": "spec_deviation::enforce repository relative paths and explicit central brain naming uniformly across cli mcp handlers and ui instead of leaving legacy defaults",
+      "text": "Enforce repository-relative paths and explicit central-brain naming uniformly across CLI, MCP handlers, and UI instead of leaving legacy defaults",
+      "signal": "spec_deviation",
+      "scope": "repo",
+      "status": "candidate",
+      "features": [
+        "mcp-markdown-immutability-and-cerebro"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "cmd/mem/main.go:3172 (repo)"
+      ],
+      "created": "2026-11-26T22:55:55Z",
+      "last_seen": "2026-11-26T22:55:55Z"
     }
   ]
 }

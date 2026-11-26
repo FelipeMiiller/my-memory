@@ -4,14 +4,14 @@
 
 | Layer | Test type | File | Status |
 | :--- | :--- | :--- | :--- |
-| Backend CORS & Rotas MCP | unit/http | `internal/mcp/http_server_test.go` | Pendente |
-| Backend Cortex, Chat & Editor MD | unit/http | `internal/mcp/cortex_handlers_test.go` | Pendente |
-| Backend Imutabilidade ADR-069 & Sandbox | unit/http | `internal/mcp/writer_handlers_test.go` | Pendente |
-| Backend `document_properties` (ADR-056) | unit/db | `internal/db/properties_test.go` | Pendente |
-| Backend `mymemoryd` Supervisor (ADR-042) | unit | `internal/supervisor/manager_test.go` | Pendente |
-| Frontend Roteamento & Health Badge | unit | `viewer/src/lib/mcp-client.test.ts` | Pendente |
-| Frontend Editor FrankMD & Wikilinks | unit | `viewer/src/lib/wikilinks.test.ts` | Pendente |
-| Extensão Chrome E2E (Playwright) | e2e | `viewer/e2e/app.spec.ts` | Pendente |
+| Backend CORS & Rotas MCP | unit/http | `internal/mcp/http_server_test.go` | Concluído |
+| Backend Cortex, Chat & Editor MD | unit/http | `internal/mcp/cortex_handlers_test.go` | Concluído |
+| Backend Imutabilidade ADR-069 & Sandbox | unit/http | `internal/mcp/writer_handlers_test.go` | Concluído |
+| Backend `document_properties` (ADR-056) | unit/db | `internal/db/properties_test.go` | Concluído |
+| Backend `mymemoryd` Supervisor (ADR-042) | unit | `internal/supervisor/manager_test.go` | Concluído |
+| Frontend Roteamento & Health Badge | unit | `viewer/src/lib/mcp-client.test.ts` | Concluído |
+| Frontend Editor FrankMD & Wikilinks | unit | `viewer/src/lib/wikilinks.test.ts` | Concluído |
+| Extensão Chrome E2E (Playwright) | e2e | `viewer/e2e/app.spec.ts` | Concluído |
 
 ---
 

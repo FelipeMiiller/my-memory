@@ -55,15 +55,17 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 | Proteção de credenciais no frontend | PIN local persistido em store segura | Impede que visualizadores não-autorizados alterem credenciais do GitHub. | Sim |
 | Limite de bundle size da viewer | $\le 163.840$ bytes (160 kB gzip -9) | Mantém o quality gate de frontend sem bibliotecas infladas. | Sim (Quality Gate 8) |
 
+Open questions: none.
+
 ---
 
-## User Stories & Acceptance Criteria (EARS Notation)
+## User Stories
 
 ### P1: Imutabilidade de Markdown pelo MCP e Criação de Propostas ⭐ MVP
 
 **User Story**: Como engenheiro de software e proprietário do repositório, quero que o MCP nunca sobrescreva diretamente os arquivos `.md` do código-fonte, mas sim registre propostas de alteração no PostgreSQL (Cérebro), para que eu possa revisar e aprovar mudanças com total rastreabilidade.
 
-#### Acceptance Criteria (EARS)
+**Acceptance Criteria**:
 1. **WHEN** an AI agent or client invokes a write operation targeting existing repository Markdown files via MCP, **THE SYSTEM SHALL NOT** overwrite the physical `.md` source file on the disk directly.
 2. **WHEN** a change to repository `.md` files is proposed via MCP, **THE SYSTEM SHALL** create a proposal note in the PostgreSQL database (scope `repo_central` / Cérebro).
 3. **WHERE** a proposal note is generated, **THE SYSTEM SHALL** include references to the targeted repository file paths in repository-relative format (e.g., `target_files: ["docs/adr/001-sqlite.md"]`).
@@ -75,9 +77,9 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 
 **User Story**: Como desenvolvedor trabalhando em múltiplos computadores (Windows, Linux, macOS) e pipelines de CI, quero que todos os caminhos no banco de dados e metadados sejam relativos à raiz do repositório, para que o grafo de conhecimento e links nunca quebrem ao mudar de ambiente.
 
-#### Acceptance Criteria (EARS)
+**Acceptance Criteria**:
 1. **WHERE** any file path is indexed, linked, or returned by MCP tools or CLI, **THE SYSTEM SHALL** persist and expose paths strictly relative to the repository root (e.g., `docs/adr/069-imutabilidade.md`).
-2. **THE SYSTEM SHALL NOT** store or persist absolute operating system drive paths (such as `D:\...` or `C:\...`) in SQLite or PostgreSQL tables.
+2. The system SHALL NOT store or persist absolute operating system drive paths (such as `D:\...` or `C:\...`) in SQLite or PostgreSQL tables.
 3. **WHEN** the MCP server is initialized, **THE SYSTEM SHALL** accept only the root directory of the Cérebro (`cerebro_path`), and resolve relative file locations dynamically using runtime path joining (`filepath.Join(cerebroPath, relPath)`).
 
 ---
@@ -86,7 +88,7 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 
 **User Story**: Como usuário da viewer do My-Memory, quero um ambiente de edição completo na rota `/notes` inspirado no FrankMD, com visualização lado a lado (split view), atalhos de Markdown e visualização ao vivo com wikilinks, para que eu possa consultar, redigir e atualizar notas com máxima ergonomia.
 
-#### Acceptance Criteria (EARS)
+**Acceptance Criteria**:
 1. **WHEN** navigating to `/notes`, **THE SYSTEM SHALL** provide a view mode toggle between "Leitura" (read-only rendered view), "Split" (side-by-side editor and live preview), and "Editor" (full-width source editor).
 2. **WHILE** the user types in the Markdown textarea in "Split" mode, **THE SYSTEM SHALL** render the live preview simultaneously with preprocessed clickable `[[wikilinks]]`.
 3. **WHERE** the user clicks formatting toolbar buttons (Bold, Italic, H1, H2, Bullet List, Task List, Blockquote, Wikilink, Callout, Code Block), **THE SYSTEM SHALL** insert the corresponding Markdown syntax at the cursor position without page reload.
@@ -99,7 +101,7 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 
 **User Story**: Como mantenedor do Cérebro, quero que o acesso às configurações sensíveis (GitHub PAT, repositório remoto, sincronização e permissões) na interface web seja protegido por autenticação mestre por PIN, para que usuários sem autorização não possam visualizar ou modificar meus tokens e segredos.
 
-#### Acceptance Criteria (EARS)
+**Acceptance Criteria**:
 1. **WHEN** the user opens the "Configurações" dialog, **THE SYSTEM SHALL** require entering an administrative PIN before revealing sensitive settings.
 2. **IF** the entered PIN does not match the configured master PIN, **THEN THE SYSTEM SHALL** display an error message and keep configuration fields hidden.
 3. **WHEN** authenticated with the correct PIN, **THE SYSTEM SHALL** display the settings form allowing configuration of GitHub repository URL, Fine-Grained Personal Access Token (PAT), target branch, auto-sync toggle, and PIN change.
@@ -111,6 +113,18 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 
 **User Story**: Como usuário do ecossistema Obsidian, quero que o repositório central seja formalmente nomeado como "Cérebro" e preparado para sincronização via repositório privado no GitHub, para manter paridade com o Obsidian Git e centralizar meu conhecimento global.
 
-#### Acceptance Criteria (EARS)
-1. **THE SYSTEM SHALL** display the label "Cérebro (Obsidian)" and "Cérebro Central" across the Go backend, CLI, MCP tools, and React frontend in place of "Cofre Central".
+**Acceptance Criteria**:
+1. The system SHALL display the label "Cérebro (Obsidian)" and "Cérebro Central" across the Go backend, CLI, MCP tools, and React frontend in place of "Cofre Central".
 2. **WHERE** repository scopes are listed in the viewer sidebar or graph routes, **THE SYSTEM SHALL** categorize the global vault under "Cérebro (Obsidian)" (scope `central`) and code under "Repositório Local" (scope `repo`).
+
+---
+
+## Requirement Traceability
+
+| Requirement ID | Acceptance Criteria | Component / Path | Status |
+| :--- | :--- | :--- | :--- |
+| REQ-01 | P1 AC1, P1 AC2, P1 AC3, P1 AC4 | `internal/mcp/writer_handlers.go`, `AGENTS.md`, `viewer/src/routes/notes.tsx` | implementing |
+| REQ-02 | P2 AC1, P2 AC2, P2 AC3 | `cmd/mem/main.go`, `internal/mcp/writer_handlers.go` | implementing |
+| REQ-03 | P3 AC1, P3 AC2, P3 AC3, P3 AC4, P3 AC5 | `viewer/src/routes/notes.tsx`, `viewer/src/lib/wikilinks.ts` | implementing |
+| REQ-04 | P4 AC1, P4 AC2, P4 AC3, P4 AC4 | `viewer/src/store/auth-store.ts`, `viewer/src/components/settings-dialog.tsx` | implementing |
+| REQ-05 | P5 AC1, P5 AC2 | `cmd/mem/main.go`, `viewer/src/components/app-sidebar.tsx`, `viewer/src/routes/graph.tsx` | implementing |
