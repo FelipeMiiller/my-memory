@@ -23,6 +23,11 @@ interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
+  if (!open) return null
+  return <SettingsDialogContent onClose={onClose} />
+}
+
+function SettingsDialogContent({ onClose }: { onClose: () => void }) {
   const {
     isAuthenticated,
     settings,
@@ -45,21 +50,6 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   )
   const [newPin, setNewPin] = React.useState("")
   const [saveSuccess, setSaveSuccess] = React.useState(false)
-
-  // Reseta estados locais ao abrir
-  React.useEffect(() => {
-    if (open) {
-      setGithubRepo(settings.githubRepo)
-      setGithubToken(settings.githubToken)
-      setGithubBranch(settings.githubBranch)
-      setAutoSync(settings.autoSync)
-      setMcpUrl(window.localStorage?.getItem("cortex_mcp_url") || "http://localhost:8080")
-      setPinError(false)
-      setSaveSuccess(false)
-    }
-  }, [open, settings])
-
-  if (!open) return null
 
   function handleLogin(e: React.FormEvent) {
     e.preventDefault()

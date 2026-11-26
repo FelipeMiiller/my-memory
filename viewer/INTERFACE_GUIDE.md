@@ -9,5 +9,5 @@ Consulte-o para obter a especificação completa de:
 - Editor FrankMD-style com Split View, Toolbar e Live Preview com wikilinks
 - Modal de Configurações protegido por PIN mestre para GitHub PAT (Obsidian Git)
 - Estado no Zustand (`viewer-store`, `auth-store`) e Server State no TanStack Query (`queries.ts`)
-- Restrição de componentes: a pasta `src/components/ui/` é intocável (oficial shadcn/ui).
-- Orçamento de bundle: $\le 160$ kB gzip -9 (`163.840` bytes).
+- Restrição de componentes: manter em `src/components/ui/` apenas os primitivos usados (`button`, `badge`, `input`, `textarea`, `switch`, `scroll-area`) sem `@base-ui/react` nem arquivos órfãos.
+- Orçamento de bundle: soma de `dist/assets/*.js` $\le 160$ kB gzip -9 (`163.840` bytes).

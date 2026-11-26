@@ -8,9 +8,9 @@
 ## 🧭 1. Visão Geral da Aplicação
 
 - **O que é**: Uma Single Page Application (SPA) moderna em **React 19 + Vite + Tailwind CSS v4** servida nativamente pelo próprio servidor MCP em Go (transporte HTTP na porta `8080`, arquivos estáticos em `.mymemory/www/app/`).
-- **Design System**: **[shadcn/ui](https://ui.shadcn.com/)** padrão `base-nova` construído sobre `@base-ui/react` e Lucide Icons.
-- **Regra de Ouro**: A pasta **`viewer/src/components/ui/` é estritamente intocável e somente-leitura** (contém os 60+ componentes oficiais do shadcn). Todas as melhorias visuais devem ser feitas nas páginas, layouts e componentes de negócio (`routes/`, `components/`).
-- **Orçamento de Performance**: O bundle JavaScript principal (`index-*.js`) **não pode exceder 160 kB gzip -9** (`163.840` bytes). Evite importar bibliotecas pesadas de terceiros (o renderizador de markdown leve `@tanstack/markdown` e o canvas 2D nativo já suprem todas as necessidades).
+- **Design System**: Padrão visual **[shadcn/ui](https://ui.shadcn.com/)** (`base-nova`) construído com **Tailwind CSS v4**, `class-variance-authority` e **Lucide Icons**.
+- **Regra de Componentes**: A pasta **`viewer/src/components/ui/`** mantém apenas os **6 primitivos efetivamente usados** (`button`, `badge`, `input`, `textarea`, `switch`, `scroll-area`) em wrappers nativos Tailwind/`cva` sem o runtime `@base-ui/react`, preservando o visual e evitando código morto no `mem drift`.
+- **Orçamento de Performance**: A soma de **todos** os bundles JavaScript em `viewer/dist/assets/*.js` **não pode exceder 160 kB gzip -9** (`163.840` bytes, alinhado ao job `frontend` do CI). Evite importar bibliotecas pesadas de terceiros (o renderizador de markdown leve `@tanstack/markdown` e o canvas 2D nativo já suprem todas as necessidades).
 
 ---
 
@@ -182,8 +182,8 @@ Ao projetar uma nova interface, certifique-se de que a nova proposta respeite es
    - Caminhos de notas exibidos, gravados ou vinculados devem ser relativos à raiz (`docs/adr/001-sqlite.md` ou `notes/assunto.md`). **Nunca** exponha caminhos locais absolutos do sistema operacional (`D:\...`, `C:\...`).
 2. **Imutabilidade pelo MCP (Regra 10 & ADR-069)**:
    - O MCP não sobrescreve os fontes `.md` do repositório silenciosamente; notas geradas pelo agente que afetam o repositório atuam como propostas salvas no PostgreSQL e exibem o banner âmbar de revisão.
-3. **Não alterar `viewer/src/components/ui/`**:
-   - Utilize os componentes já existentes em `ui/` (`Button`, `Input`, `Textarea`, `Badge`, `Card`, `Dialog`, `Tabs`, `Separator`, etc.). Estilize e combine-os via classes utilitárias do Tailwind no nível da rota ou de componentes compostos.
+3. **Reutilizar `viewer/src/components/ui/` enxuto**:
+   - Utilize apenas os primitivos existentes em `ui/` (`Button`, `Input`, `Textarea`, `Badge`, `Switch`, `ScrollArea`) ou os helpers de `ui-kit.tsx`. Não importe o kit completo do shadcn sem uso — novos componentes só entram se forem consumidos e mantiverem o bundle total $\le 160$ kB gzip -9.
 4. **Nomenclatura Oficial**:
    - Utilize sempre **"Cérebro (Obsidian)"** para o cofre central e **"Repositório"** para o código-fonte.
 5. **Orçamento de Peso**:

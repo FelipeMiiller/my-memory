@@ -31,7 +31,7 @@ O viewer do **My-Memory** é uma SPA estática projetada com foco em performance
 | **Build & Bundler** | Vite 8 (`vite@^8.3.4`) | Compilação ultrarrápida (<600ms) e HMR instantâneo. |
 | **Roteador** | `@tanstack/react-router` | Roteamento type-safe com geração determinística de `routeTree.gen.ts`. |
 | **Data Fetching** | `@tanstack/react-query` | Cache reativo, invalidação e comunicação com as tools MCP via JSON-RPC. |
-| **Estilização** | Tailwind CSS v4 + `@base-ui/react` | CSS moderno baseado no `@tailwindcss/vite`, componentes desacoplados no padrão `shadcn` e fonte Geist. |
+| **Estilização** | Tailwind CSS v4 + `cva` (padrão `shadcn`) | CSS moderno baseado no `@tailwindcss/vite`, primitivos leves em `components/ui/` sem runtime `@base-ui/react` e fonte Geist. |
 | **Contratos & Validação** | `zod` (`zod/mini`) | Validação em runtime de todos os payloads recebidos das ferramentas MCP. |
 | **Estado Global** | `zustand` | Gerenciamento de estado da UI e filtros locais sem acoplamento. |
 | **Markdown & Wikilinks** | `@tanstack/markdown` + Parser Próprio | Renderização de notas com suporte espelhado à sintaxe Obsidian (`[[wikilinks]]`, tags, aliases, âncoras e embeds). |
@@ -93,6 +93,52 @@ mem mcp --port 8080
 Abra o navegador em:
 👉 **`http://localhost:8080/`**
 
+### 3. Extensão Google Chrome (Manifest V3 — My-Memory | Cortex)
+
+A SPA também compila diretamente como extensão oficial do Chrome (Side Panel `380px` + Service Worker [`public/background.js`](public/background.js) + Content Script [`public/content-script.js`](public/content-script.js) definidos em [`public/manifest.json`](public/manifest.json)).
+
+#### Como gerar o build da extensão
+
+Na pasta `viewer/`:
+
+```bash
+cd viewer
+
+# 1. Instalar dependências (primeira vez ou após atualizar package.json)
+npm install
+
+# 2. Compilar a extensão para produção em viewer/dist/
+npm run build
+```
+
+Isso gera a pasta pronta **`viewer/dist/`** contendo `manifest.json`, `background.js`, `content-script.js`, `index.html` e `assets/`.
+
+*(Opcional)* Para gerar também um pacote `.zip` portátil na pasta `dist/` da raiz do repositório:
+
+```powershell
+# PowerShell (a partir da raiz do repositório):
+New-Item -ItemType Directory -Force -Path dist | Out-Null
+Compress-Archive -Path "viewer/dist/*" -DestinationPath "dist/my-memory-cortex-extension.zip" -Force
+```
+
+```bash
+# Linux / macOS / WSL (a partir da raiz do repositório):
+mkdir -p dist && (cd viewer/dist && zip -r ../../dist/my-memory-cortex-extension.zip .)
+```
+
+#### Como instalar e usar no Google Chrome
+
+1. Abra **`chrome://extensions/`** no Google Chrome.
+2. Ative a chave **Modo do desenvolvedor** (*Developer mode*) no canto superior direito.
+3. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta **`viewer/dist`** (não selecione a pasta `viewer/` inteira para evitar carregar `node_modules/`).
+4. Em um terminal na raiz do repositório, suba o servidor MCP local na porta `8080` para conectar a extensão ao banco (PostgreSQL/SQLite) e ao Cérebro:
+   ```powershell
+   .\bin\mem.exe mcp --port 8080
+   ```
+   *(No Linux/WSL2, execute `mem mcp --port 8080`; veja detalhes de rede espelhada em [`../docs/CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md`](../docs/CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md).)*
+5. Clique no ícone **My-Memory | Cortex** na barra de extensões do Chrome para abrir o Side Panel e confirme que o cabeçalho exibe **`MCP Online`**.
+6. **Ao atualizar o código**: rode `npm run build` novamente em `viewer/` e clique no ícone de **Recarregar** (`↻`) no card da extensão em `chrome://extensions/`.
+
 ---
 
 ## 🛠️ Scripts Disponíveis
@@ -100,10 +146,11 @@ Abra o navegador em:
 No diretório `viewer/`:
 
 * **`npm run dev`**: Inicia o Vite em modo desenvolvimento com HMR.
-* **`npm run build`**: Executa a checagem de tipos (`tsc -b`) e compila a SPA para produção na pasta `dist/`.
+* **`npm run build`**: Executa a checagem de tipos (`tsc -b`) e compila a SPA e a extensão MV3 para produção na pasta `dist/`.
 * **`npm run typecheck`**: Valida a tipagem estrita com `tsc --noEmit`.
 * **`npm run test`**: Executa a suíte de testes unitários no Vitest.
 * **`npm run test:watch`**: Executa os testes no modo observador interativo.
+* **`npm run test:e2e`**: Executa a suíte Playwright carregando a extensão em `viewer/dist/` contra o servidor MCP ativo em `http://localhost:8080`.
 * **`npm run lint`**: Roda o ESLint com as regras de hooks e refresh.
 * **`npm run format`**: Formata arquivos TypeScript e TSX com Prettier.
 * **`npm run preview`**: Inicia um servidor local para inspecionar o build de `dist/`.
@@ -116,7 +163,7 @@ O frontend é submetido a gates rigorosos de CI e qualidade em cada pull request
 
 1. **Orçamento de Tamanho do Bundle (Budget de 160 kB gzip)**:
    * A spec e o CI impõem um teto estrito de **163.840 bytes (160 kB)** sob compressão `gzip -9` sobre todos os arquivos `.js` de `dist/assets/`.
-   * A compilação atual gera apenas **~146 kB gzip**, garantindo carregamento instantâneo.
+   * O build atual gera um único bundle JS dentro desse teto (**~163 kB gzip -9**), garantindo carregamento instantâneo no Side Panel e na SPA.
 2. **Importação Frugal de Dependências**:
    * O Zod deve ser importado exclusivamente como `import * as z from "zod/mini"`. É estritamente proibido importar o barrel `zod` em runtime para evitar inchaço de +87 kB no bundle.
 3. **Isolamento de Fontes e Assets**:

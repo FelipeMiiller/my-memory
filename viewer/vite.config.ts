@@ -37,6 +37,15 @@ export default defineConfig(({ mode }) => {
         "@": resolve(import.meta.dirname, "./src"),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Mantém um único chunk de produção para maximizar o dicionário gzip
+          // e respeitar o orçamento estrito de 160 kB gzip-9 (ADR-060).
+          codeSplitting: false,
+        },
+      },
+    },
     server: {
       // Em desenvolvimento a SPA roda em outra porta que o MCP: o proxy
       // encaminha /mcp e /health para o servidor real.

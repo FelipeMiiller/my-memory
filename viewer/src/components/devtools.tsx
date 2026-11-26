@@ -8,17 +8,21 @@ import { lazy, Suspense } from "react"
  * tardio, elas viram um chunk separado que o navegador nunca pede em produção
  * (ADR-060: o bundle de produção fica perto de 139 kB gzip).
  */
-const ReactQueryDevtools = lazy(() =>
-  import("@tanstack/react-query-devtools").then((mod) => ({
-    default: mod.ReactQueryDevtools,
-  }))
-)
+const ReactQueryDevtools = import.meta.env.DEV
+  ? lazy(() =>
+      import("@tanstack/react-query-devtools").then((mod) => ({
+        default: mod.ReactQueryDevtools,
+      }))
+    )
+  : () => null
 
-const TanStackRouterDevtools = lazy(() =>
-  import("@tanstack/react-router-devtools").then((mod) => ({
-    default: mod.TanStackRouterDevtools,
-  }))
-)
+const TanStackRouterDevtools = import.meta.env.DEV
+  ? lazy(() =>
+      import("@tanstack/react-router-devtools").then((mod) => ({
+        default: mod.TanStackRouterDevtools,
+      }))
+    )
+  : () => null
 
 export function Devtools() {
   if (!import.meta.env.DEV) return null

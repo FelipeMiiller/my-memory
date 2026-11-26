@@ -135,9 +135,16 @@ function NotesRoute() {
 
   // Estado do Editor FrankMD
   const [viewMode, setViewMode] = React.useState<EditorViewMode>("split")
-  const [draftContent, setDraftContent] = React.useState("")
-  const [isDirty, setIsDirty] = React.useState(false)
-  const [saveFeedback, setSaveFeedback] = React.useState<string | null>(null)
+  const [draftState, setDraftState] = React.useState<{
+    path: string
+    content: string
+    dirty: boolean
+    baseline: string | undefined
+  } | null>(null)
+  const [feedbackState, setFeedbackState] = React.useState<{
+    path: string
+    message: string
+  } | null>(null)
   const [yamlExpanded, setYamlExpanded] = React.useState(true)
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
 
@@ -168,13 +175,21 @@ function NotesRoute() {
   const [newNoteTags, setNewNoteTags] = React.useState("")
 
   const loadedContent = note.data?.structured?.content
-  React.useEffect(() => {
-    if (loadedContent !== undefined) {
-      setDraftContent(loadedContent)
-      setIsDirty(false)
-      setSaveFeedback(null)
-    }
-  }, [loadedContent, selectedPath])
+  const activeDraft =
+    draftState !== null && draftState.path === selectedPath ? draftState : null
+  const isDirty = activeDraft?.dirty ?? false
+  const useSavedDraft =
+    activeDraft !== null &&
+    !activeDraft.dirty &&
+    loadedContent === activeDraft.baseline
+  const draftContent =
+    activeDraft !== null && (activeDraft.dirty || useSavedDraft)
+      ? activeDraft.content
+      : (loadedContent ?? "")
+  const saveFeedback =
+    feedbackState !== null && feedbackState.path === selectedPath
+      ? feedbackState.message
+      : null
 
   React.useEffect(() => {
     if (search.path !== "" && search.path !== selectedPath) {
@@ -210,15 +225,21 @@ function NotesRoute() {
         return
       }
     }
+    setDraftState(null)
+    setFeedbackState(null)
     selectPath(path)
     void navigate({ to: "/notes", search: { path, anchor: "", block: "" } })
   }
 
   function handleContentChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const val = e.target.value
-    setDraftContent(val)
-    setIsDirty(true)
-    setSaveFeedback(null)
+    setDraftState({
+      path: selectedPath,
+      content: val,
+      dirty: true,
+      baseline: loadedContent,
+    })
+    setFeedbackState(null)
 
     const cursor = e.target.selectionStart
     const beforeCursor = val.slice(0, cursor)
@@ -241,8 +262,12 @@ function NotesRoute() {
 
     const slug = targetPath.replace(/\.md$/, "")
     const updated = `${before.slice(0, openIdx)}[[${slug}]]${after}`
-    setDraftContent(updated)
-    setIsDirty(true)
+    setDraftState({
+      path: selectedPath,
+      content: updated,
+      dirty: true,
+      baseline: loadedContent,
+    })
     setWikilinkQuery(null)
     setTimeout(() => {
       textarea.focus()
@@ -253,20 +278,34 @@ function NotesRoute() {
 
   async function handleSave() {
     if (!selectedPath || isReadOnlyRepo) return
+    const targetPath = selectedPath
+    const contentToSave = draftContent
     try {
       await writeNoteMutation.mutateAsync({
-        path: selectedPath,
-        content: draftContent,
+        path: targetPath,
+        content: contentToSave,
         overwrite: true,
         repository: "repo_central",
       })
-      setIsDirty(false)
-      setSaveFeedback("Salvo com sucesso!")
-      setTimeout(() => setSaveFeedback(null), 3500)
+      setDraftState({
+        path: targetPath,
+        content: contentToSave,
+        dirty: false,
+        baseline: loadedContent,
+      })
+      setFeedbackState({ path: targetPath, message: "Salvo com sucesso!" })
+      setTimeout(() => {
+        setFeedbackState((prev) =>
+          prev?.path === targetPath && prev.message === "Salvo com sucesso!"
+            ? null
+            : prev
+        )
+      }, 3500)
     } catch (err: unknown) {
-      setSaveFeedback(
-        `Erro ao salvar: ${err instanceof Error ? err.message : String(err)}`
-      )
+      setFeedbackState({
+        path: targetPath,
+        message: `Erro ao salvar: ${err instanceof Error ? err.message : String(err)}`,
+      })
     }
   }
 
@@ -300,8 +339,12 @@ function NotesRoute() {
       after +
       draftContent.substring(end)
 
-    setDraftContent(newContent)
-    setIsDirty(true)
+    setDraftState({
+      path: selectedPath,
+      content: newContent,
+      dirty: true,
+      baseline: loadedContent,
+    })
 
     setTimeout(() => {
       textarea.focus()
@@ -351,6 +394,8 @@ function NotesRoute() {
       setNewNotePath("")
       setNewNoteTitle("")
       setNewNoteTags("")
+      setDraftState(null)
+      setFeedbackState(null)
       selectPath(path)
       void navigate({ to: "/notes", search: { path, anchor: "", block: "" } })
     } catch (err: unknown) {

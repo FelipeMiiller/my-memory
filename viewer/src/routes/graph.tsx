@@ -57,8 +57,14 @@ function GraphRoute() {
     })
   }
 
-  const rawNodes = graph.data?.structured?.nodes ?? []
-  const rawEdges = graph.data?.structured?.edges ?? []
+  const rawNodes = useMemo(
+    () => graph.data?.structured?.nodes ?? [],
+    [graph.data?.structured?.nodes]
+  )
+  const rawEdges = useMemo(
+    () => graph.data?.structured?.edges ?? [],
+    [graph.data?.structured?.edges]
+  )
 
   // Contadores de tipos de nós para filtro à esquerda
   const typeCounts = useMemo(() => {
