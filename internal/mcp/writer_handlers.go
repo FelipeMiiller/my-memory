@@ -32,15 +32,43 @@ type NoteProposal struct {
 // ProposalRecorder registra uma proposta de alteração para revisão humana.
 type ProposalRecorder func(NoteProposal)
 
+// isCentralRepository identifica se o repositório alvo é o Cérebro (repo_central / central).
+func isCentralRepository(repository string) bool {
+	repo := strings.ToLower(strings.TrimSpace(repository))
+	return repo == "repo_central" || repo == "central"
+}
+
 // isCodeRepositoryTarget verifica se o repositório alvo é um repositório de código
 // sujeito à imutabilidade de Markdown pelo MCP (ADR-069). Apenas o Cérebro
-// (`repo_central` / `central`) permite escrita direta em `.md`.
+// (`repo_central` / `central`) permite escrita direta em `.md`; vazio falha fechado.
 func isCodeRepositoryTarget(repository string) bool {
-	repo := strings.TrimSpace(repository)
-	if repo == "" || repo == "repo_central" || repo == "central" {
-		return false
+	return !isCentralRepository(repository)
+}
+
+// resolveWriteGuard aplica a guarda ADR-069 em todas as ferramentas de escrita:
+//  1. Resolve repository efetivo (arg explícito ou defaultRepository do servidor).
+//  2. Qualquer repositório != repo_central/central bloqueia escrita em disco e gera proposta.
+//  3. Quando repository efetivo é vazio, exige vaultRoot explícito (!= "" e != ".")
+//     — protegendo contra escrita acidental no diretório corrente (".").
+func resolveWriteGuard(rawRepo string, defaultRepoFn func() string, rawVaultRoot, defaultVaultRoot string) (bool, string) {
+	effectiveRepo := strings.TrimSpace(rawRepo)
+	if effectiveRepo == "" && defaultRepoFn != nil {
+		effectiveRepo = strings.TrimSpace(defaultRepoFn())
 	}
-	return true
+
+	if effectiveRepo != "" {
+		return isCodeRepositoryTarget(effectiveRepo), effectiveRepo
+	}
+
+	trimmedRawVault := strings.TrimSpace(rawVaultRoot)
+	trimmedDefaultVault := strings.TrimSpace(defaultVaultRoot)
+	if trimmedRawVault == "" && (trimmedDefaultVault == "" || trimmedDefaultVault == ".") {
+		return true, "repo_local"
+	}
+	if trimmedRawVault == "." {
+		return true, "repo_local"
+	}
+	return false, ""
 }
 
 func formatProposalMarkdown(prop NoteProposal) string {
@@ -167,9 +195,8 @@ func newMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
 		}
 
-		_ = defaultRepoFn
-		if isCodeRepositoryTarget(raw.Repository) {
-			return recordCodeRepoProposal(recorder, raw.Repository, raw.Path, "write", raw.Title, "", raw.Content)
+		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+			return recordCodeRepoProposal(recorder, resolvedRepo, raw.Path, "write", raw.Title, "", raw.Content)
 		}
 
 		vRoot := defaultVaultRoot
@@ -298,9 +325,8 @@ func newMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
 		}
 
-		_ = defaultRepoFn
-		if isCodeRepositoryTarget(raw.Repository) {
-			return recordCodeRepoProposal(recorder, raw.Repository, raw.Path, "append", "", raw.Heading, raw.Content)
+		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+			return recordCodeRepoProposal(recorder, resolvedRepo, raw.Path, "append", "", raw.Heading, raw.Content)
 		}
 
 		createIfMissing := true
@@ -404,9 +430,8 @@ func newMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'target_path' é obrigatório", nil)
 		}
 
-		_ = defaultRepoFn
-		if isCodeRepositoryTarget(raw.Repository) {
-			return recordCodeRepoProposal(recorder, raw.Repository, raw.TargetPath, "compile", raw.Title, "", raw.Topic)
+		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+			return recordCodeRepoProposal(recorder, resolvedRepo, raw.TargetPath, "compile", raw.Title, "", raw.Topic)
 		}
 
 		searchMode := raw.SearchMode

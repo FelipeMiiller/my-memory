@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,6 +165,153 @@ func TestMCPWriterTools_Execute(t *testing.T) {
 	evilResult := resEvil.(CallToolResult)
 	if !evilResult.IsError {
 		t.Fatalf("deveria retornar erro para path traversal")
+	}
+}
+
+func TestIsCodeRepositoryTarget_FailClosed(t *testing.T) {
+	cases := []struct {
+		repo string
+		want bool
+	}{
+		{"", true},
+		{"   ", true},
+		{"repo_abc123", true},
+		{"my-memory", true},
+		{"default", true},
+		{"repo_central", false},
+		{"central", false},
+		{" REPO_CENTRAL ", false},
+		{"Central", false},
+	}
+	for _, tc := range cases {
+		if got := isCodeRepositoryTarget(tc.repo); got != tc.want {
+			t.Errorf("isCodeRepositoryTarget(%q) = %v; want %v", tc.repo, got, tc.want)
+		}
+	}
+}
+
+func TestMCPWriterTools_ADR069_GuardsAndPathRejection(t *testing.T) {
+	ctx := context.Background()
+	tempVault := t.TempDir()
+	existingFile := filepath.Join(tempVault, "docs", "existing.md")
+	if err := os.MkdirAll(filepath.Dir(existingFile), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	const originalBody = "# Original\n\nConteúdo protegido."
+	if err := os.WriteFile(existingFile, []byte(originalBody), 0644); err != nil {
+		t.Fatalf("write existingFile: %v", err)
+	}
+
+	srv := newTestServer()
+	srv.SetCompilerEngine(nil, nil, tempVault)
+	srv.SetDefaultRepository("repo_guard")
+
+	// 1. repository="" herda SetDefaultRepository("repo_guard") e bloqueia overwrite:true
+	writeArgs, _ := json.Marshal(map[string]any{
+		"path":      "docs/existing.md",
+		"title":     "Sobrescrita Indevida",
+		"content":   "Substituído!",
+		"overwrite": true,
+	})
+	resWrite, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(writeArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note retornou erro inesperado: %v", err)
+	}
+	if resWrite.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta estruturada, obteve erro: %s", resWrite.(CallToolResult).Content[0].Text)
+	}
+	afterWrite, _ := os.ReadFile(existingFile)
+	if string(afterWrite) != originalBody {
+		t.Fatalf("arquivo existente foi sobrescrito apesar da guarda ADR-069: %q", string(afterWrite))
+	}
+
+	// 2. memory_append_section bloqueado mesmo sem repository explícito
+	appendArgs, _ := json.Marshal(map[string]any{
+		"path":    "docs/existing.md",
+		"heading": "## Apêndice",
+		"content": "Linha anexada.",
+	})
+	if _, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_append_section",
+		"arguments": json.RawMessage(appendArgs),
+	})); err != nil {
+		t.Fatalf("memory_append_section retornou erro: %v", err)
+	}
+	afterAppend, _ := os.ReadFile(existingFile)
+	if string(afterAppend) != originalBody {
+		t.Fatalf("arquivo existente foi mutado por append apesar da guarda ADR-069: %q", string(afterAppend))
+	}
+
+	// 3. memory_compile_note bloqueado mesmo sem repository explícito
+	compileArgs, _ := json.Marshal(map[string]any{
+		"topic":       "arquitetura",
+		"target_path": "syntheses/arch.md",
+	})
+	if _, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_compile_note",
+		"arguments": json.RawMessage(compileArgs),
+	})); err != nil {
+		t.Fatalf("memory_compile_note retornou erro: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(tempVault, "syntheses", "arch.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("memory_compile_note não deveria gravar em disco")
+	}
+
+	proposals := srv.Proposals()
+	if len(proposals) != 3 {
+		t.Fatalf("esperava 3 propostas registradas, obteve %d", len(proposals))
+	}
+	if proposals[0].Operation != "write" || proposals[1].Operation != "append" || proposals[2].Operation != "compile" {
+		t.Fatalf("operações inesperadas nas propostas: %+v", proposals)
+	}
+
+	// 4. Rejeição de caminhos absolutos OS (C:\foo.md e /etc/passwd) antes de gravar proposta
+	for _, badPath := range []string{`C:\foo.md`, "/etc/passwd", "../../evil.md"} {
+		badArgs, _ := json.Marshal(map[string]any{
+			"path":       badPath,
+			"content":    "Tentativa absoluta",
+			"repository": "repo_guard",
+		})
+		_, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+			"name":      "memory_write_note",
+			"arguments": json.RawMessage(badArgs),
+		}))
+		var mcpErr *Error
+		if !errors.As(err, &mcpErr) || mcpErr.Code != CodeInvalidParams {
+			t.Fatalf("caminho %q deveria ser rejeitado com CodeInvalidParams, obteve err=%v", badPath, err)
+		}
+	}
+	if len(srv.Proposals()) != 3 {
+		t.Fatalf("caminhos inválidos não deveriam gerar propostas: %d", len(srv.Proposals()))
+	}
+
+	// 5. defaultVaultRoot="." e repository="" sem SetDefaultRepository -> bloqueia escrita em "." (fail-closed)
+	cwdSandbox := t.TempDir()
+	t.Chdir(cwdSandbox)
+	srvDot := newTestServer() // defaultVaultRoot="." e defaultRepository=""
+	dotArgs, _ := json.Marshal(map[string]any{
+		"path":    "notes/dot-blocked.md",
+		"content": "Não deve gravar no diretório corrente.",
+	})
+	dotRes, err := srvDot.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(dotArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note em defaultVaultRoot='.' retornou erro: %v", err)
+	}
+	if dotRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta estruturada para '.', obteve erro: %s", dotRes.(CallToolResult).Content[0].Text)
+	}
+	if _, statErr := os.Stat(filepath.Join(cwdSandbox, "notes", "dot-blocked.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("não deveria gravar em disco quando defaultVaultRoot='.' e repository=''")
+	}
+	dotProps := srvDot.Proposals()
+	if len(dotProps) != 1 || dotProps[0].Repository != "repo_local" {
+		t.Fatalf("esperava proposta repo_local para defaultVaultRoot='.', obteve %+v", dotProps)
 	}
 }
 

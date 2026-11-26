@@ -529,6 +529,173 @@ func TestCortex_Proposals_PersistAcrossRestartAndHTTP(t *testing.T) {
 	}
 }
 
+func TestWriterHandlers_ADR069_MutantM2_AppendCompileOverwriteAndEmptyRepo(t *testing.T) {
+	ctx := context.Background()
+	tempVault := t.TempDir()
+	targetOnDisk := filepath.Join(tempVault, "docs", "spec.md")
+	if err := os.MkdirAll(filepath.Dir(targetOnDisk), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	const initialContent = "# Spec Original\n\nTexto intacto."
+	if err := os.WriteFile(targetOnDisk, []byte(initialContent), 0644); err != nil {
+		t.Fatalf("write seed file: %v", err)
+	}
+
+	srv := newTestServer()
+	srv.SetCompilerEngine(nil, nil, tempVault)
+
+	// 1. memory_append_section contra repo_abc123 NÃO pode mutar arquivo em disco
+	appendArgs, _ := json.Marshal(map[string]any{
+		"path":       "docs/spec.md",
+		"heading":    "## Decisões",
+		"content":    "Nova decisão proposta.",
+		"repository": "repo_abc123",
+	})
+	appendRes, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_append_section",
+		"arguments": json.RawMessage(appendArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_append_section erro: %v", err)
+	}
+	if appendRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta, obteve erro: %s", appendRes.(CallToolResult).Content[0].Text)
+	}
+	if diskBytes, _ := os.ReadFile(targetOnDisk); string(diskBytes) != initialContent {
+		t.Fatalf("memory_append_section mutou o disco em repo_abc123: %q", string(diskBytes))
+	}
+
+	// 2. memory_compile_note contra repo_abc123 NÃO pode criar arquivo compilado em disco
+	compileArgs, _ := json.Marshal(map[string]any{
+		"topic":       "segurança MCP",
+		"target_path": "docs/compiled.md",
+		"title":       "Síntese MCP",
+		"repository":  "repo_abc123",
+	})
+	compileRes, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_compile_note",
+		"arguments": json.RawMessage(compileArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_compile_note erro: %v", err)
+	}
+	if compileRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta compile, obteve erro: %s", compileRes.(CallToolResult).Content[0].Text)
+	}
+	if _, statErr := os.Stat(filepath.Join(tempVault, "docs", "compiled.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("memory_compile_note criou arquivo em disco para repo_abc123")
+	}
+
+	// 3. memory_write_note com overwrite: true contra arquivo existente e repo_abc123 NÃO pode sobrescrever
+	overwriteArgs, _ := json.Marshal(map[string]any{
+		"path":       "docs/spec.md",
+		"title":      "Overwrite",
+		"content":    "Conteúdo destrutivo.",
+		"overwrite":  true,
+		"repository": "repo_abc123",
+	})
+	owRes, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(overwriteArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note overwrite erro: %v", err)
+	}
+	if owRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta overwrite, obteve erro: %s", owRes.(CallToolResult).Content[0].Text)
+	}
+	if diskBytes, _ := os.ReadFile(targetOnDisk); string(diskBytes) != initialContent {
+		t.Fatalf("memory_write_note sobrescreveu arquivo em disco com overwrite:true")
+	}
+
+	// 4. repository="" com SetDefaultRepository("repo_abc123") bloqueia escrita em disco
+	srv.SetDefaultRepository("repo_abc123")
+	emptyRepoArgs, _ := json.Marshal(map[string]any{
+		"path":      "docs/spec.md",
+		"content":   "Escrita sem repository explícito.",
+		"overwrite": true,
+	})
+	emptyRes, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(emptyRepoArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note repository='' erro: %v", err)
+	}
+	if emptyRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta para repository='', obteve erro: %s", emptyRes.(CallToolResult).Content[0].Text)
+	}
+	if diskBytes, _ := os.ReadFile(targetOnDisk); string(diskBytes) != initialContent {
+		t.Fatalf("memory_write_note com repository='' sobrescreveu disco quando defaultRepository='repo_abc123'")
+	}
+
+	props := srv.Proposals()
+	if len(props) != 4 {
+		t.Fatalf("esperava 4 propostas registradas, obteve %d: %+v", len(props), props)
+	}
+	if props[0].Operation != "append" || props[0].TargetFiles[0] != "docs/spec.md" {
+		t.Errorf("proposta append inválida: %+v", props[0])
+	}
+	if props[1].Operation != "compile" || props[1].TargetFiles[0] != "docs/compiled.md" {
+		t.Errorf("proposta compile inválida: %+v", props[1])
+	}
+	if props[2].Operation != "write" || props[2].TargetFiles[0] != "docs/spec.md" {
+		t.Errorf("proposta write overwrite inválida: %+v", props[2])
+	}
+	if props[3].Operation != "write" || props[3].Repository != "repo_abc123" || props[3].TargetFiles[0] != "docs/spec.md" {
+		t.Errorf("proposta defaultRepository inválida: %+v", props[3])
+	}
+
+	// 5. Rejeição de path absoluto OS em append e compile
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"memory_write_note", map[string]any{"path": `C:\foo.md`, "content": "x", "repository": "repo_abc123"}},
+		{"memory_write_note", map[string]any{"path": "/etc/passwd", "content": "x", "repository": "repo_abc123"}},
+		{"memory_append_section", map[string]any{"path": `C:\foo.md`, "heading": "## H", "content": "x", "repository": "repo_abc123"}},
+		{"memory_compile_note", map[string]any{"topic": "t", "target_path": "/etc/passwd", "repository": "repo_abc123"}},
+	} {
+		rawArgs, _ := json.Marshal(tc.args)
+		_, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+			"name":      tc.tool,
+			"arguments": json.RawMessage(rawArgs),
+		}))
+		var mcpErr *Error
+		if !errors.As(err, &mcpErr) || mcpErr.Code != CodeInvalidParams {
+			t.Errorf("%s com args=%v deveria rejeitar com CodeInvalidParams, obteve %v", tc.tool, tc.args, err)
+		}
+	}
+	if len(srv.Proposals()) != 4 {
+		t.Errorf("rejeições de path absoluto não deveriam aumentar propostas: %d", len(srv.Proposals()))
+	}
+
+	// 6. defaultVaultRoot="." com repository="" (sem SetDefaultRepository) -> bloqueia e gera proposta
+	cwdTmp := t.TempDir()
+	t.Chdir(cwdTmp)
+	srvDefaultDot := newTestServer()
+	dotWrite, _ := json.Marshal(map[string]any{
+		"path":    "README.md",
+		"content": "Tentativa no diretório corrente.",
+	})
+	dotRes, err := srvDefaultDot.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(dotWrite),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note em '.' retornou erro: %v", err)
+	}
+	if dotRes.(CallToolResult).IsError {
+		t.Fatalf("esperava proposta para '.', obteve erro: %s", dotRes.(CallToolResult).Content[0].Text)
+	}
+	if _, statErr := os.Stat(filepath.Join(cwdTmp, "README.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("defaultVaultRoot='.' não deveria gravar arquivo em disco")
+	}
+	if len(srvDefaultDot.Proposals()) != 1 || srvDefaultDot.Proposals()[0].Repository != "repo_local" {
+		t.Fatalf("esperava proposta repo_local em '.', obteve %+v", srvDefaultDot.Proposals())
+	}
+}
+
 func TestPlaywrightSidecar_OptInAndIsolation(t *testing.T) {
 	ctx := context.Background()
 
