@@ -61,11 +61,13 @@ func TestDecayUsesFileEditTimeNotIndexTime(t *testing.T) {
 		}
 	}
 
+	const oldDocID, newDocID = "antiga.md", "recente.md"
+
 	var oldUpdatedAt, newUpdatedAt int64
-	if err := database.QueryRow(`SELECT updated_at FROM documents WHERE id = ?`, oldPath).Scan(&oldUpdatedAt); err != nil {
+	if err := database.QueryRow(`SELECT updated_at FROM documents WHERE id = ?`, oldDocID).Scan(&oldUpdatedAt); err != nil {
 		t.Fatalf("documento antigo ausente do índice: %v", err)
 	}
-	if err := database.QueryRow(`SELECT updated_at FROM documents WHERE id = ?`, newPath).Scan(&newUpdatedAt); err != nil {
+	if err := database.QueryRow(`SELECT updated_at FROM documents WHERE id = ?`, newDocID).Scan(&newUpdatedAt); err != nil {
 		t.Fatalf("documento recente ausente do índice: %v", err)
 	}
 	// Sem isto o teste não prova nada: os dois entram no mesmo run e
@@ -144,7 +146,7 @@ func TestDecayUsesFileEditTimeNotIndexTime(t *testing.T) {
 	for _, r := range fused {
 		mult[r.DocumentID] = r.Score / base
 	}
-	multOld, multNew := mult[oldPath], mult[newPath]
+	multOld, multNew := mult[oldDocID], mult[newDocID]
 
 	// A asserção central: multiplicadores diferentes para arquivos editados em
 	// meses diferentes, apesar do updated_at idêntico.

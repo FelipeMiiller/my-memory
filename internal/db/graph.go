@@ -635,7 +635,12 @@ func FixHealthIssues(ctx context.Context, db *sql.DB, vaultRoot string) (int, er
 		return 0, err
 	}
 
-	return int(loopsFixed + deadFixed + legacyFixed), nil
+	absCleaned, err := CleanupAbsoluteDocumentPathsSQLite(ctx, db, vaultRoot)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(loopsFixed+deadFixed+legacyFixed) + absCleaned, nil
 }
 
 type nodeCandidate struct {

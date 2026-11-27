@@ -134,7 +134,7 @@ func resolveDiskPath(rootDir, filePath string) string {
 // IndexResult reporta o resultado da indexação ou purga cirúrgica de uma nota
 type IndexResult struct {
 	Action      string        // "indexed", "cached", "purged", "skipped"
-	DocID       string        // Identificador do documento (caminho relativo ou absoluto)
+	DocID       string        // Identificador canônico POSIX relativo ao vault (ex: "docs/adr/001.md")
 	Title       string        // Título extraído do arquivo
 	EdgesCount  int           // Quantidade de arestas de grafo extraídas
 	ChunksCount int           // Quantidade de chunks gerados
@@ -150,7 +150,7 @@ func IndexSingleFileSQLite(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
-	return indexSingleFileSQLite(ctx, database, emb, tq, "", filePath, force, false)
+	return IndexSingleFileSQLiteWithRoot(ctx, database, emb, tq, "", filePath, force)
 }
 
 // IndexSingleFileSQLiteWithRoot reindexa cirurgicamente uma nota no SQLite com caminho relativo à raiz do vault.
@@ -163,19 +163,6 @@ func IndexSingleFileSQLiteWithRoot(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
-	return indexSingleFileSQLite(ctx, database, emb, tq, rootDir, filePath, force, true)
-}
-
-func indexSingleFileSQLite(
-	ctx context.Context,
-	database *sql.DB,
-	emb embedder.Embedder,
-	tq *turboquant.Quantizer,
-	rootDir string,
-	filePath string,
-	force bool,
-	useRelativeID bool,
-) (*IndexResult, error) {
 	start := time.Now()
 
 	diskPath := resolveDiskPath(rootDir, filePath)
@@ -184,12 +171,8 @@ func indexSingleFileSQLite(
 		return nil, fmt.Errorf("erro ao ler arquivo para indexação cirúrgica: %w", err)
 	}
 
-	docID := filePath
-	dbPath := filePath
-	if useRelativeID {
-		docID = ResolveRelativeDocID(rootDir, filePath)
-		dbPath = docID
-	}
+	docID := ResolveRelativeDocID(rootDir, filePath)
+	dbPath := docID
 	title := strings.TrimSuffix(filepath.Base(diskPath), filepath.Ext(diskPath))
 	// ISSUE-010 (2026-09-18): usar frontmatter.title quando existir (alinhado com
 	// preCollectDocTitles e ListDocumentTitles). Sem isso, fuzzy substring match
@@ -316,8 +299,13 @@ func indexSingleFileSQLite(
 
 // PurgeSingleFileSQLite remove completamente uma nota, seus chunks e arestas do SQLite
 func PurgeSingleFileSQLite(ctx context.Context, database *sql.DB, filePath string) (*IndexResult, error) {
+	return PurgeSingleFileSQLiteWithRoot(ctx, database, "", filePath)
+}
+
+// PurgeSingleFileSQLiteWithRoot remove completamente uma nota, seus chunks e arestas do SQLite usando o ID relativo ao vault.
+func PurgeSingleFileSQLiteWithRoot(ctx context.Context, database *sql.DB, rootDir, filePath string) (*IndexResult, error) {
 	start := time.Now()
-	docID := filePath
+	docID := ResolveRelativeDocID(rootDir, filePath)
 	title := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
 
 	// Tags: remoção explícita. O cascade do SQLite cobre a purge, mas a chamada
@@ -326,6 +314,11 @@ func PurgeSingleFileSQLite(ctx context.Context, database *sql.DB, filePath strin
 
 	if err := db.DeleteDocumentComplete(ctx, database, docID); err != nil {
 		return nil, fmt.Errorf("erro ao purgar documento SQLite: %w", err)
+	}
+
+	if filePath != "" && filePath != docID {
+		_ = db.DeleteDocumentTags(ctx, database, filePath)
+		_ = db.DeleteDocumentComplete(ctx, database, filePath)
 	}
 
 	return &IndexResult{
@@ -345,7 +338,7 @@ func IndexSingleFilePostgres(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
-	return indexSingleFilePostgres(ctx, s, emb, targetRepo, "", filePath, force, false)
+	return IndexSingleFilePostgresWithRoot(ctx, s, emb, targetRepo, "", filePath, force)
 }
 
 // IndexSingleFilePostgresWithRoot reindexa cirurgicamente uma nota no PostgreSQL com caminho relativo à raiz do vault.
@@ -358,19 +351,6 @@ func IndexSingleFilePostgresWithRoot(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
-	return indexSingleFilePostgres(ctx, s, emb, targetRepo, rootDir, filePath, force, true)
-}
-
-func indexSingleFilePostgres(
-	ctx context.Context,
-	s *store.PostgresStore,
-	emb embedder.Embedder,
-	targetRepo string,
-	rootDir string,
-	filePath string,
-	force bool,
-	useRelativeID bool,
-) (*IndexResult, error) {
 	start := time.Now()
 
 	diskPath := resolveDiskPath(rootDir, filePath)
@@ -379,12 +359,8 @@ func indexSingleFilePostgres(
 		return nil, fmt.Errorf("erro ao ler arquivo para indexação cirúrgica: %w", err)
 	}
 
-	docID := filePath
-	dbPath := filePath
-	if useRelativeID {
-		docID = ResolveRelativeDocID(rootDir, filePath)
-		dbPath = docID
-	}
+	docID := ResolveRelativeDocID(rootDir, filePath)
+	dbPath := docID
 	title := strings.TrimSuffix(filepath.Base(diskPath), filepath.Ext(diskPath))
 	// ISSUE-010 (2026-09-18): usar frontmatter.title quando existir (alinhado com
 	// preCollectDocTitles e ListDocumentTitles). Sem isso, fuzzy substring match
@@ -496,8 +472,19 @@ func PurgeSingleFilePostgres(
 	targetRepo string,
 	filePath string,
 ) (*IndexResult, error) {
+	return PurgeSingleFilePostgresWithRoot(ctx, s, targetRepo, "", filePath)
+}
+
+// PurgeSingleFilePostgresWithRoot remove chunks e arestas de uma nota no PostgreSQL usando o ID relativo ao vault.
+func PurgeSingleFilePostgresWithRoot(
+	ctx context.Context,
+	s *store.PostgresStore,
+	targetRepo string,
+	rootDir string,
+	filePath string,
+) (*IndexResult, error) {
 	start := time.Now()
-	docID := filePath
+	docID := ResolveRelativeDocID(rootDir, filePath)
 	title := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
 
 	// Tags: o Postgres não tem cascade em `documents`, então a remoção das tags do
@@ -505,6 +492,11 @@ func PurgeSingleFilePostgres(
 	_ = s.DeleteDocumentTags(ctx, targetRepo, docID)
 
 	_ = s.DeleteDocumentData(ctx, targetRepo, docID)
+
+	if filePath != "" && filePath != docID {
+		_ = s.DeleteDocumentTags(ctx, targetRepo, filePath)
+		_ = s.DeleteDocumentData(ctx, targetRepo, filePath)
+	}
 
 	return &IndexResult{
 		Action:   "purged",

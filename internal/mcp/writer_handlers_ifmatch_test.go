@@ -101,10 +101,10 @@ func TestMemoryWriteNoteHandler_EnforcesIfMatch(t *testing.T) {
 		t.Fatalf("esperava sucesso na criação, obteve: %+v", res1)
 	}
 
-	// Verifica se a revisão gravada no banco é 1
+	// Verifica se a revisão gravada no banco é 1 sob o caminho relativo canônico
+	const relDocID = "test.md"
 	var rev int64
-	absPath := filepath.Join(tempDir, "test.md")
-	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, relDocID, relDocID).Scan(&rev); err != nil {
 		t.Fatalf("query revision: %v", err)
 	}
 	if rev != 1 {
@@ -146,7 +146,7 @@ func TestMemoryWriteNoteHandler_EnforcesIfMatch(t *testing.T) {
 	}
 
 	// Verifica se a revisão avançou para 2
-	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+	if err := database.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, relDocID, relDocID).Scan(&rev); err != nil {
 		t.Fatalf("query revision: %v", err)
 	}
 	if rev != 2 {

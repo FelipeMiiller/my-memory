@@ -33,17 +33,20 @@ func TestPostgresIndexIdentity(t *testing.T) {
 	cfg := config.DefaultConfig()
 	runIndexPostgres(ctx, pgStore, nil, &cfg, repo, vault, true, false)
 
-	// 1. O destino resolvido é o `documents.id` do documento de destino.
+	_, _, _ = docA, docB, docC
+	const idA, idB, idC = "nota-a.md", "nota-b.md", "nota-c.md"
+
+	// 1. O destino resolvido é o `documents.id` canônico relativo do documento de destino.
 	var target string
 	err = pgStore.DB().QueryRowContext(ctx, `
 		SELECT target_id FROM graph_edges
 		WHERE repository = $1 AND source_id = $2 AND relation = 'links_to' AND target_id = $3
-	`, repo, docA, docB).Scan(&target)
+	`, repo, idA, idB).Scan(&target)
 	if err != nil {
 		t.Fatalf("aresta de links_to para o documento de destino não encontrada: %v", err)
 	}
-	if target != docB {
-		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, docB)
+	if target != idB {
+		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, idB)
 	}
 
 	// 2. Nenhuma aresta aponta para o texto do título.
@@ -62,7 +65,7 @@ func TestPostgresIndexIdentity(t *testing.T) {
 	err = pgStore.DB().QueryRowContext(ctx, `
 		SELECT target_id FROM graph_edges
 		WHERE repository = $1 AND source_id = $2 AND target_id = $3
-	`, repo, docA, "Alvo Inexistente").Scan(&dangling)
+	`, repo, idA, "Alvo Inexistente").Scan(&dangling)
 	if err != nil {
 		t.Fatalf("aresta com alvo não resolvido não encontrada: %v", err)
 	}
@@ -87,11 +90,11 @@ func TestPostgresIndexIdentity(t *testing.T) {
 	err = pgStore.DB().QueryRowContext(ctx, `
 		SELECT target_id FROM graph_edges
 		WHERE repository = $1 AND source_id = $2 AND relation = 'tagged_as'
-	`, repo, docC).Scan(&tagTarget)
+	`, repo, idC).Scan(&tagTarget)
 	if err != nil {
-		t.Fatalf("aresta tagged_as de %q não encontrada: %v", docC, err)
+		t.Fatalf("aresta tagged_as de %q não encontrada: %v", idC, err)
 	}
-	if tagTarget != docB {
-		t.Errorf("destino da aresta tagged_as = %q; want %q (o documents.id do documento casado)", tagTarget, docB)
+	if tagTarget != idB {
+		t.Errorf("destino da aresta tagged_as = %q; want %q (o documents.id do documento casado)", tagTarget, idB)
 	}
 }

@@ -372,6 +372,7 @@ func main() {
 		pgURL := mcpCmd.String("postgres", "", "URL de conexão PostgreSQL (com pgvector)")
 		storage := mcpCmd.String("storage", "", "Força engine: 'sqlite' ou 'postgres'. Default = auto-detect (ADR-040)")
 		targetRepo := mcpCmd.String("repo", "", "Identificador padrão do repositório")
+		cerebroPathFlag := mcpCmd.String("cerebro-path", "", "Caminho local do Cérebro Central (Global Brain) para escrita MCP")
 		port := mcpCmd.Int("port", 0, "Porta para iniciar o servidor MCP via HTTP/SSE (ex: 38400)")
 		host := mcpCmd.String("host", "127.0.0.1", "Host/interface de rede para o servidor HTTP")
 		httpAddr := mcpCmd.String("http", "", "Endereço completo para o servidor HTTP (ex: :38400 ou 0.0.0.0:38400)")
@@ -421,7 +422,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "[mcp] Conectado ao SQLite: %s\n", resolvedDB)
 		}
 
-		runMCPServer(ctx, pgStore, database, emb, tq, resolvedRepo, targetHTTP, *cors, cfg)
+		runMCPServerWithCerebro(ctx, pgStore, database, emb, tq, resolvedRepo, targetHTTP, *cors, *cerebroPathFlag, cfg)
 
 	case "export":
 		exportCmd := flag.NewFlagSet("export", flag.ExitOnError)
@@ -933,7 +934,7 @@ func printHelp() {
 	fmt.Println("      Registra uma lição aprendida como nota (category: memory + summary + timestamp) no cofre central e indexa na hora")
 	fmt.Println("  mem compile --topic \"<termo>\" --out \"<caminho.md>\" [--limit 5] [--mode hybrid|vector|fts]")
 	fmt.Println("      Compila e sintetiza fragmentos de busca em uma nota atômica com backlinks (Compile-not-Retrieve)")
-	fmt.Println("  mem mcp [--port <porta>] [--host <ip>] [--http <addr>] [--cors] [--db <arq>] [--postgres <url>] [--repo <slug>]")
+	fmt.Println("  mem mcp [--port <porta>] [--host <ip>] [--http <addr>] [--cors] [--cerebro-path <pasta>] [--db <arq>] [--postgres <url>] [--repo <slug>]")
 	fmt.Println("      Inicia servidor Model Context Protocol via stdio (padrão) ou via HTTP/SSE na porta indicada")
 	fmt.Println("  mem install [--target <ferramenta>] [--dry-run] [--workspace] [--global] [--force]")
 	fmt.Println("      Auto-wiring zero-touch: registra o servidor MCP em Claude Desktop, Cursor, VS Code e Windsurf")
@@ -1331,9 +1332,9 @@ func runWatch(
 				var idxErr error
 
 				if pgStore != nil {
-					res, idxErr = watcher.IndexSingleFilePostgres(sigCtx, pgStore, emb, targetRepo, ev.Path, false)
+					res, idxErr = watcher.IndexSingleFilePostgresWithRoot(sigCtx, pgStore, emb, targetRepo, rootDir, ev.Path, false)
 				} else {
-					res, idxErr = watcher.IndexSingleFileSQLite(sigCtx, database, emb, tq, ev.Path, false)
+					res, idxErr = watcher.IndexSingleFileSQLiteWithRoot(sigCtx, database, emb, tq, rootDir, ev.Path, false)
 				}
 
 				if idxErr != nil {
@@ -1351,9 +1352,9 @@ func runWatch(
 				var purgeErr error
 
 				if pgStore != nil {
-					res, purgeErr = watcher.PurgeSingleFilePostgres(sigCtx, pgStore, targetRepo, ev.Path)
+					res, purgeErr = watcher.PurgeSingleFilePostgresWithRoot(sigCtx, pgStore, targetRepo, rootDir, ev.Path)
 				} else {
-					res, purgeErr = watcher.PurgeSingleFileSQLite(sigCtx, database, ev.Path)
+					res, purgeErr = watcher.PurgeSingleFileSQLiteWithRoot(sigCtx, database, rootDir, ev.Path)
 				}
 
 				if purgeErr != nil {
@@ -1795,6 +1796,18 @@ func runIndexPostgres(ctx context.Context, s postgresIndexStore, emb embedder.Em
 	// gravado nunca bateria e a reindexação trocaria vetores por zeros.
 	epochGate := emb != nil
 
+	// Migração de identidade de caminho (T16): limpa registros legados com caminho absoluto OS
+	// antes de montar titleToID e resolver novas arestas/tags.
+	if pgCleaner, ok := s.(interface {
+		CleanupAbsoluteDocumentPathsPostgres(context.Context, string, string) (int, error)
+	}); ok {
+		if cleaned, cleanErr := pgCleaner.CleanupAbsoluteDocumentPathsPostgres(ctx, targetRepo, rootDir); cleanErr != nil {
+			fmt.Printf("Aviso: falha ao limpar caminhos absolutos legados no Postgres: %v\n", cleanErr)
+		} else if cleaned > 0 {
+			fmt.Printf("🧹 Migração: %d registro(s) legado(s) com caminho absoluto removidos do Postgres.\n", cleaned)
+		}
+	}
+
 	// Pré-coleta títulos: banco + filesystem. Ver runIndexSQLite para rationale.
 	dbTitles, _ := s.ListDocumentTitles(ctx, targetRepo)
 	fsTitles := preCollectDocTitles(rootDir)
@@ -1848,7 +1861,8 @@ func runIndexPostgres(ctx context.Context, s postgresIndexStore, emb embedder.Em
 			return nil
 		}
 
-		activeDocIDs = append(activeDocIDs, path)
+		docID := watcher.ResolveRelativeDocID(rootDir, path)
+		activeDocIDs = append(activeDocIDs, docID)
 		contentBytes, err := os.ReadFile(path)
 		if err != nil {
 			return nil
@@ -1867,7 +1881,6 @@ func runIndexPostgres(ctx context.Context, s postgresIndexStore, emb embedder.Em
 				title = fmProbe.Title
 			}
 		}
-		docID := path
 		currentHash := store.CalculateContentHash(contentBytes)
 
 		// Verificação de cache incremental via SHA-256 + embed_epoch.
@@ -1910,7 +1923,7 @@ func runIndexPostgres(ctx context.Context, s postgresIndexStore, emb embedder.Em
 		// 1. Salva documento com content_hash, embed_epoch, abstract e category
 		// mtime e size vêm do disco (ADR-057), não do relógio da indexação.
 		fileMtime, fileSize := store.FileStatValues(path)
-		if err := s.InsertDocumentWithMeta(ctx, targetRepo, docID, path, title, time.Now().Unix(), currentHash, currentEpoch, abstract, category, fileMtime, fileSize); err != nil {
+		if err := s.InsertDocumentWithMeta(ctx, targetRepo, docID, docID, title, time.Now().Unix(), currentHash, currentEpoch, abstract, category, fileMtime, fileSize); err != nil {
 			// ISSUE-032 (opção C): a falha de gravação de UM documento não
 			// aborta a varredura. O `return err` antigo matava a indexação
 			// inteira no primeiro erro de protocolo (o statement "unnamed" do
@@ -2059,6 +2072,14 @@ func runIndexSQLite(ctx context.Context, database *sql.DB, emb embedder.Embedder
 	// gravado nunca bateria e a reindexação trocaria vetores por zeros.
 	epochGate := emb != nil
 
+	// Migração de identidade de caminho (T16): limpa registros legados com caminho absoluto OS
+	// antes de montar titleToID e resolver novas arestas/tags.
+	if cleaned, cleanErr := db.CleanupAbsoluteDocumentPathsSQLite(ctx, database, rootDir); cleanErr != nil {
+		fmt.Printf("Aviso: falha ao limpar caminhos absolutos legados no SQLite: %v\n", cleanErr)
+	} else if cleaned > 0 {
+		fmt.Printf("🧹 Migração: %d registro(s) legado(s) com caminho absoluto removidos do SQLite.\n", cleaned)
+	}
+
 	// Pré-coleta títulos dos arquivos .md a serem indexados para o fuzzy resolve.
 	// Combinado com ListDocumentTitles do banco, forma a lista completa antes
 	// do walk — evita race onde um doc referencia outro que será indexado depois
@@ -2115,7 +2136,8 @@ func runIndexSQLite(ctx context.Context, database *sql.DB, emb embedder.Embedder
 			return nil
 		}
 
-		activeDocIDs = append(activeDocIDs, path)
+		docID := watcher.ResolveRelativeDocID(rootDir, path)
+		activeDocIDs = append(activeDocIDs, docID)
 		contentBytes, err := os.ReadFile(path)
 		if err != nil {
 			return nil
@@ -2134,7 +2156,6 @@ func runIndexSQLite(ctx context.Context, database *sql.DB, emb embedder.Embedder
 				title = fmProbe.Title
 			}
 		}
-		docID := path
 		currentHash := store.CalculateContentHash(contentBytes)
 
 		// Verificação de cache incremental via SHA-256 + embed_epoch.
@@ -2177,7 +2198,7 @@ func runIndexSQLite(ctx context.Context, database *sql.DB, emb embedder.Embedder
 		// 1. Salva documento com content_hash, embed_epoch, abstract e category
 		// mtime e size vêm do disco (ADR-057), não do relógio da indexação.
 		fileMtime, fileSize := store.FileStatValues(path)
-		if err := db.InsertDocumentWithMeta(ctx, database, docID, path, title, time.Now().Unix(), currentHash, currentEpoch, abstract, category, fileMtime, fileSize); err != nil {
+		if err := db.InsertDocumentWithMeta(ctx, database, docID, docID, title, time.Now().Unix(), currentHash, currentEpoch, abstract, category, fileMtime, fileSize); err != nil {
 			// ISSUE-032 (opção C): a falha de gravação de UM documento não
 			// aborta a varredura. O documento fica de fora do índice e não
 			// conta como indexado; ele já está em activeDocIDs (adicionado
@@ -3026,7 +3047,30 @@ func buildSQLiteSearchFunc(database *sql.DB, emb embedder.Embedder, tq *turboqua
 	}
 }
 
+func resolveCerebroPath(flagVal string, mcpCfg *config.Config) string {
+	candidates := []string{
+		strings.TrimSpace(flagVal),
+		strings.TrimSpace(os.Getenv("MY_MEMORY_CEREBRO_PATH")),
+	}
+	if gcfg, err := config.LoadGlobalConfig(); err == nil && gcfg != nil {
+		candidates = append(candidates, strings.TrimSpace(gcfg.CentralVault.Path))
+	}
+	if mcpCfg != nil {
+		candidates = append(candidates, strings.TrimSpace(mcpCfg.CentralVault.Path))
+	}
+	for _, c := range candidates {
+		if c != "" {
+			return config.ExpandPath(c)
+		}
+	}
+	return ""
+}
+
 func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *sql.DB, emb embedder.Embedder, tq *turboquant.Quantizer, defaultRepo string, httpAddr string, corsEnabled bool, cfg ...*config.Config) {
+	runMCPServerWithCerebro(ctx, pgStore, database, emb, tq, defaultRepo, httpAddr, corsEnabled, "", cfg...)
+}
+
+func runMCPServerWithCerebro(ctx context.Context, pgStore *store.PostgresStore, database *sql.DB, emb embedder.Embedder, tq *turboquant.Quantizer, defaultRepo string, httpAddr string, corsEnabled bool, cerebroPathOverride string, cfg ...*config.Config) {
 	srv := mcp.NewServer("my-memory", "1.0.0", os.Stdin, os.Stdout, os.Stderr)
 
 	var mcpCfg *config.Config
@@ -3034,6 +3078,9 @@ func runMCPServer(ctx context.Context, pgStore *store.PostgresStore, database *s
 		mcpCfg = cfg[0]
 	} else {
 		mcpCfg = resolveConfig()
+	}
+	if cerebroPath := resolveCerebroPath(cerebroPathOverride, mcpCfg); cerebroPath != "" {
+		srv.SetCerebroPath(cerebroPath)
 	}
 	vaultRoot := "."
 	if cfgPath, err := config.FindConfigFile("."); err == nil {

@@ -52,7 +52,8 @@ func setupIdentityScenario(t *testing.T) identityScenario {
 	cfg := config.DefaultConfig()
 	runIndexSQLite(ctx, database, nil, nil, &cfg, root, true, false)
 
-	return identityScenario{root: root, dbFile: dbFile, docA: docA, docB: docB}
+	_, _ = docA, docB
+	return identityScenario{root: root, dbFile: dbFile, docA: "nota-a.md", docB: "nota-b.md"}
 }
 
 // openIdentityDB abre o banco do cenário para as asserções em SQL.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -145,6 +146,40 @@ func pathKeyVariants(rootDir, p string) []string {
 	return keys
 }
 
+// IsOSAbsPath informa se p é um caminho absoluto do sistema operacional
+// (prefixo de drive Windows `^[A-Za-z]:[/\\]`, barra inicial `/`, contra-barra `\` ou filepath.IsAbs).
+func IsOSAbsPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if filepath.IsAbs(trimmed) {
+		return true
+	}
+	slash := strings.ReplaceAll(trimmed, `\`, "/")
+	if strings.HasPrefix(slash, "/") {
+		return true
+	}
+	return len(slash) >= 3 &&
+		((slash[0] >= 'a' && slash[0] <= 'z') || (slash[0] >= 'A' && slash[0] <= 'Z')) &&
+		slash[1] == ':' &&
+		slash[2] == '/'
+}
+
+// NormalizeRelPathKey normaliza um caminho relativo POSIX para comparação case-insensitive
+// sem jamais invocar filepath.Abs (o que o amarraria ao diretório de trabalho atual).
+func NormalizeRelPathKey(p string) string {
+	slash := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"))
+	if slash == "" {
+		return ""
+	}
+	cleaned := strings.TrimPrefix(path.Clean(slash), "./")
+	if cleaned == "." {
+		return ""
+	}
+	return cleaned
+}
+
 // pathWithinRoot verifica se o caminho está dentro da raiz do vault,
 // respeitando a fronteira de segmento ("/repo/notes" não casa "/repo/notes2").
 func pathWithinRoot(rootKey, p string) bool {
@@ -155,13 +190,48 @@ func pathWithinRoot(rootKey, p string) bool {
 	return key == rootKey || strings.HasPrefix(key, rootKey+"/")
 }
 
-// buildActiveSet monta o conjunto de comparação a partir de uma lista de caminhos.
-func buildActiveSet(paths []string) map[string]bool {
-	active := make(map[string]bool, len(paths)*2)
+// buildActiveSetWithRoot monta o conjunto de comparação combinando chaves relativas
+// e chaves ancoradas em rootDir, suportando entradas relativas e absolutas.
+func buildActiveSetWithRoot(rootDir string, paths []string) map[string]bool {
+	active := make(map[string]bool, len(paths)*3)
+	absRoot := ""
+	if strings.TrimSpace(rootDir) != "" {
+		if a, err := filepath.Abs(rootDir); err == nil {
+			absRoot = filepath.Clean(a)
+		} else {
+			absRoot = filepath.Clean(rootDir)
+		}
+	}
+
 	for _, p := range paths {
-		AddPathKey(active, p)
+		for _, k := range pathKeyVariants(rootDir, p) {
+			active[k] = true
+		}
+		if !IsOSAbsPath(p) {
+			if rk := NormalizeRelPathKey(p); rk != "" {
+				active[rk] = true
+			}
+			continue
+		}
+		if absRoot != "" {
+			cleanP := filepath.Clean(filepath.FromSlash(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")))
+			if absP, err := filepath.Abs(cleanP); err == nil {
+				cleanP = absP
+			}
+			if rel, err := filepath.Rel(absRoot, cleanP); err == nil {
+				rk := NormalizeRelPathKey(rel)
+				if rk != "" && rk != ".." && !strings.HasPrefix(rk, "../") && !IsOSAbsPath(rk) {
+					active[rk] = true
+				}
+			}
+		}
 	}
 	return active
+}
+
+// buildActiveSet monta o conjunto de comparação a partir de uma lista de caminhos.
+func buildActiveSet(paths []string) map[string]bool {
+	return buildActiveSetWithRoot("", paths)
 }
 
 // documentIsActive informa se o documento corresponde a alguma entrada viva.
@@ -170,6 +240,11 @@ func documentIsActive(active map[string]bool, rootDir string, ref DocumentRef) b
 		return false
 	}
 	for _, base := range []string{ref.ID, ref.Path} {
+		if !IsOSAbsPath(base) {
+			if rk := NormalizeRelPathKey(base); rk != "" && active[rk] {
+				return true
+			}
+		}
 		for _, key := range pathKeyVariants(rootDir, base) {
 			if active[key] {
 				return true
@@ -239,8 +314,12 @@ func (s *PostgresStore) selectPrunableDocuments(ctx context.Context, repo, rootD
 			continue
 		}
 
-		if rootKey != "" && !pathWithinRoot(rootKey, ref.Path) && !pathWithinRoot(rootKey, ref.ID) {
-			continue
+		// A filtragem por rootDir aplica-se apenas a caminhos absolutos do SO (ou legado).
+		// Caminhos relativos já pertencem ao repositório ($1) deste vault.
+		if rootKey != "" && (IsOSAbsPath(ref.Path) || IsOSAbsPath(ref.ID)) {
+			if !pathWithinRoot(rootKey, ref.Path) && !pathWithinRoot(rootKey, ref.ID) {
+				continue
+			}
 		}
 
 		if documentIsActive(active, rootDir, ref) {
@@ -340,18 +419,14 @@ func (s *PostgresStore) PruneStaleDocuments(ctx context.Context, repo, rootDir s
 		return nil, errors.New("prune stale: nenhum arquivo vivo informado (varredura de disco vazia — abortando para não apagar o índice inteiro)")
 	}
 
-	active := make(map[string]bool, len(live)*2)
+	activeKeys := make([]string, 0, len(live)+len(opts.KeepPaths))
 	for key := range live {
-		active[NormalizePathKey(key)] = true
+		activeKeys = append(activeKeys, key)
 	}
-	// Arquivos que ainda existem no disco mas estão fora do escopo de
-	// indexação também são "vivos": removê-los seria apagar conhecimento
-	// correto. É o que garante que o relatório e a remoção concordem.
 	for key := range opts.KeepPaths {
-		if normalized := NormalizePathKey(key); normalized != "" {
-			active[normalized] = true
-		}
+		activeKeys = append(activeKeys, key)
 	}
+	active := buildActiveSetWithRoot(rootDir, activeKeys)
 
 	candidates, err := s.selectPrunableDocuments(ctx, repo, rootDir, active)
 	if err != nil {

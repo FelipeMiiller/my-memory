@@ -451,5 +451,10 @@ func (s *PostgresStore) FixHealthIssues(ctx context.Context, repo string, vaultR
 		return 0, err
 	}
 
-	return int(loopsFixed + deadFixed + int64(legacyFixed)), nil
+	absCleaned, err := s.CleanupAbsoluteDocumentPathsPostgres(ctx, repo, vaultRoot)
+	if err != nil {
+		return 0, err
+	}
+
+	return int(loopsFixed+deadFixed+int64(legacyFixed)) + absCleaned, nil
 }

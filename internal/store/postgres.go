@@ -324,7 +324,7 @@ func (s *PostgresStore) PruneDeletedDocuments(ctx context.Context, repo, rootDir
 		repo = "default"
 	}
 
-	active := buildActiveSet(activeDocIDs)
+	active := buildActiveSetWithRoot(rootDir, activeDocIDs)
 
 	candidates, err := s.selectPrunableDocuments(ctx, repo, rootDir, active)
 	if err != nil {

@@ -81,7 +81,7 @@ func TestIndexSingleFileSQLite_GravaTagOrfa(t *testing.T) {
 		t.Fatalf("erro ao indexar nota: %v", err)
 	}
 
-	tags := tagsDoDocumento(t, database, notePath)
+	tags := tagsDoDocumento(t, database, "nota.md")
 	resolved, ok := tags["homenagem-inexistente"]
 	if !ok {
 		t.Fatalf("tag órfã não foi gravada; document_tags = %v", tags)
@@ -115,7 +115,7 @@ func TestIndexSingleFileSQLite_ResolveTagParaDocumento(t *testing.T) {
 		t.Fatalf("erro ao indexar nota: %v", err)
 	}
 
-	tags := tagsDoDocumento(t, database, notePath)
+	tags := tagsDoDocumento(t, database, "nota.md")
 	resolved, ok := tags["alvo"]
 	if !ok {
 		t.Fatalf("tag 'alvo' não foi gravada; document_tags = %v", tags)
@@ -123,8 +123,8 @@ func TestIndexSingleFileSQLite_ResolveTagParaDocumento(t *testing.T) {
 	if !resolved.Valid {
 		t.Fatal("tag 'alvo' ficou sem resolved_doc_id; esperava o id do documento alvo")
 	}
-	if resolved.String != alvoPath {
-		t.Errorf("resolved_doc_id = %q; esperava %q (o documents.id do documento nomeado)", resolved.String, alvoPath)
+	if resolved.String != "alvo.md" {
+		t.Errorf("resolved_doc_id = %q; esperava %q (o documents.id do documento nomeado)", resolved.String, "alvo.md")
 	}
 }
 
@@ -144,12 +144,12 @@ func TestIndexSingleFileSQLite_TagsComCasingDiferenteViramUmaLinha(t *testing.T)
 		t.Fatalf("erro ao indexar nota: %v", err)
 	}
 
-	if got := contaTags(t, database, notePath); got != 1 {
+	if got := contaTags(t, database, "casing.md"); got != 1 {
 		t.Fatalf("document_tags do documento = %d linhas; esperava 1 (#Tag e #TAG são a mesma linha)", got)
 	}
 
 	var tag string
-	if err := database.QueryRowContext(ctx, `SELECT tag FROM document_tags WHERE document_id = ?`, notePath).Scan(&tag); err != nil {
+	if err := database.QueryRowContext(ctx, `SELECT tag FROM document_tags WHERE document_id = ?`, "casing.md").Scan(&tag); err != nil {
 		t.Fatalf("erro ao ler a linha de document_tags: %v", err)
 	}
 	if tag != "Tag" {
@@ -175,7 +175,7 @@ func TestIndexSingleFileSQLite_ReindexNaoDuplica(t *testing.T) {
 		}
 	}
 
-	if got := contaTags(t, database, notePath); got != 2 {
+	if got := contaTags(t, database, "nota.md"); got != 2 {
 		t.Fatalf("document_tags do documento = %d linhas após 3 indexações; esperava 2", got)
 	}
 }
@@ -194,7 +194,7 @@ func TestPurgeSingleFileSQLite_RemoveTags(t *testing.T) {
 	if _, err := IndexSingleFileSQLite(ctx, database, nil, nil, notePath, false); err != nil {
 		t.Fatalf("erro ao indexar nota: %v", err)
 	}
-	if got := contaTags(t, database, notePath); got != 1 {
+	if got := contaTags(t, database, "nota.md"); got != 1 {
 		t.Fatalf("document_tags do documento = %d linhas antes da purga; esperava 1", got)
 	}
 
@@ -202,7 +202,7 @@ func TestPurgeSingleFileSQLite_RemoveTags(t *testing.T) {
 		t.Fatalf("erro ao purgar nota: %v", err)
 	}
 
-	if got := contaTags(t, database, notePath); got != 0 {
+	if got := contaTags(t, database, "nota.md"); got != 0 {
 		t.Errorf("document_tags do documento = %d linhas após a purga; esperava 0", got)
 	}
 }
@@ -227,11 +227,11 @@ func TestPruneDeletedDocuments_RemoveTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("erro ao podar documentos: %v", err)
 	}
-	if len(pruned) != 1 || pruned[0] != notePath {
-		t.Fatalf("prune devolveu %v; esperava [%s]", pruned, notePath)
+	if len(pruned) != 1 || pruned[0] != "nota.md" {
+		t.Fatalf("prune devolveu %v; esperava [%s]", pruned, "nota.md")
 	}
 
-	if got := contaTags(t, database, notePath); got != 0 {
+	if got := contaTags(t, database, "nota.md"); got != 0 {
 		t.Errorf("document_tags do documento = %d linhas após o prune; esperava 0", got)
 	}
 }

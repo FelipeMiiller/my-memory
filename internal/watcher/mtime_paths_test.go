@@ -81,15 +81,21 @@ func TestBuscaSQLitePopulaMTimeEmTodosOsCaminhos(t *testing.T) {
 		t.Fatalf("indexar vizinha: %v", err)
 	}
 
+	const seedID, neighborID = "semente.md", "vizinha.md"
+	diskPaths := map[string]string{
+		seedID:     seedPath,
+		neighborID: neighborPath,
+	}
+
 	// A aresta é criada direto porque o mtime vem do indexador de qualquer
 	// forma; o que importa aqui é que o grafo tenha a ligação seed->vizinha.
-	if err := db.InsertEdgeWithProps(ctx, database, seedPath, neighborPath, "links_to", "EXTRACTED", 1.0); err != nil {
+	if err := db.InsertEdgeWithProps(ctx, database, seedID, neighborID, "links_to", "EXTRACTED", 1.0); err != nil {
 		t.Fatalf("InsertEdgeWithProps: %v", err)
 	}
 
-	wantMTime := func(path string) int64 {
+	wantMTime := func(docID string) int64 {
 		t.Helper()
-		return fileMtime(t, path)
+		return fileMtime(t, diskPaths[docID])
 	}
 
 	queryVec := make([]float32, embedder.EmbeddingDim)
@@ -102,7 +108,7 @@ func TestBuscaSQLitePopulaMTimeEmTodosOsCaminhos(t *testing.T) {
 	}{
 		{
 			name:    "fts/hybrid.go:28",
-			wantDoc: seedPath,
+			wantDoc: seedID,
 			run: func(t *testing.T) []db.SearchResult {
 				res, err := db.SearchFTSWithOptions(ctx, database, marker, 5, store.SearchOptions{Level: "l1"})
 				if err != nil {
@@ -113,7 +119,7 @@ func TestBuscaSQLitePopulaMTimeEmTodosOsCaminhos(t *testing.T) {
 		},
 		{
 			name:    "turboquant/graph.go:97",
-			wantDoc: seedPath,
+			wantDoc: seedID,
 			run: func(t *testing.T) []db.SearchResult {
 				res, err := db.SearchTurboQuantWithOptions(ctx, database, quantizer, queryVec, 5, store.SearchOptions{Level: "l1"})
 				if err != nil {
@@ -124,7 +130,7 @@ func TestBuscaSQLitePopulaMTimeEmTodosOsCaminhos(t *testing.T) {
 		},
 		{
 			name:    "grafo/hybrid.go:130",
-			wantDoc: neighborPath,
+			wantDoc: neighborID,
 			run: func(t *testing.T) []db.SearchResult {
 				res, err := db.SearchHybridRRFWithOptions(ctx, database, quantizer, marker, queryVec, 10, 60, true,
 					store.DecayOptions{Enabled: false}, store.SearchOptions{Level: "l1"})
@@ -136,7 +142,7 @@ func TestBuscaSQLitePopulaMTimeEmTodosOsCaminhos(t *testing.T) {
 		},
 		{
 			name:    "knn/graph.go:51",
-			wantDoc: seedPath,
+			wantDoc: seedID,
 			run: func(t *testing.T) []db.SearchResult {
 				if !db.HasSqliteVec {
 					t.Skip("sqlite-vec indisponível nesta plataforma (o guard de HasSqliteVec impede a query); " +

@@ -70,7 +70,7 @@ func TestIndexSingleFile_Abstract(t *testing.T) {
 	if _, err := IndexSingleFileSQLite(ctx, database, nil, nil, summaryPath, false); err != nil {
 		t.Fatalf("erro ao indexar a nota com summary: %v", err)
 	}
-	gotSummary := readDocumentAbstract(t, ctx, database, summaryPath)
+	gotSummary := readDocumentAbstract(t, ctx, database, "nota-com-summary.md")
 	if gotSummary != absWithSummary {
 		t.Errorf("documents.abstract = %q; esperava o summary verbatim %q", gotSummary, absWithSummary)
 	}
@@ -90,7 +90,7 @@ func TestIndexSingleFile_Abstract(t *testing.T) {
 	if _, err := IndexSingleFileSQLite(ctx, database, nil, nil, abstractPath, false); err != nil {
 		t.Fatalf("erro ao indexar a nota com abstract: %v", err)
 	}
-	gotAbstract := readDocumentAbstract(t, ctx, database, abstractPath)
+	gotAbstract := readDocumentAbstract(t, ctx, database, "nota-com-abstract.md")
 	if gotAbstract != absWithAbstract {
 		t.Errorf("documents.abstract = %q; esperava o abstract do frontmatter %q", gotAbstract, absWithAbstract)
 	}
@@ -109,7 +109,7 @@ func TestIndexSingleFile_Abstract(t *testing.T) {
 	if _, err := IndexSingleFileSQLite(ctx, database, nil, nil, fallbackPath, false); err != nil {
 		t.Fatalf("erro ao indexar a nota sem resumo: %v", err)
 	}
-	gotFallback := readDocumentAbstract(t, ctx, database, fallbackPath)
+	gotFallback := readDocumentAbstract(t, ctx, database, "nota-sem-resumo.md")
 
 	_, body := parser.ExtractFrontmatter(fallbackDoc)
 	wantFallback := parser.ExtractMicroAbstract(body, 160)

@@ -315,6 +315,80 @@ func TestMCPWriterTools_ADR069_GuardsAndPathRejection(t *testing.T) {
 	}
 }
 
+func TestMCP_CerebroPathResolutionForCentralRepo(t *testing.T) {
+	ctx := context.Background()
+	cwdSandbox := t.TempDir()
+	t.Chdir(cwdSandbox)
+
+	cerebroDir := t.TempDir()
+	srv := newTestServer()
+	srv.SetCompilerEngine(nil, nil, ".")
+	srv.SetCerebroPath(cerebroDir)
+	srv.SetDefaultRepository("my-code-repo")
+
+	// 1. repository explicitamente "repo_central" sem vault_root resolve via srv.CerebroPath()
+	centralArgs, _ := json.Marshal(map[string]any{
+		"path":       "concepts/cerebro-note.md",
+		"title":      "Nota do Cérebro",
+		"content":    "Conteúdo central.",
+		"repository": "repo_central",
+	})
+	res, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(centralArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_write_note repo_central falhou: %v", err)
+	}
+	if res.(CallToolResult).IsError {
+		t.Fatalf("erro inesperado: %s", res.(CallToolResult).Content[0].Text)
+	}
+	targetFile := filepath.Join(cerebroDir, "concepts", "cerebro-note.md")
+	if _, statErr := os.Stat(targetFile); statErr != nil {
+		t.Fatalf("arquivo deveria ter sido gravado em cerebroPath (%s): %v", targetFile, statErr)
+	}
+	if _, cwdErr := os.Stat(filepath.Join(cwdSandbox, "concepts", "cerebro-note.md")); !os.IsNotExist(cwdErr) {
+		t.Fatalf("não deveria gravar no CWD quando cerebroPath está configurado para repo_central")
+	}
+
+	// 2. append com repository="central" sem vault_root também resolve via srv.CerebroPath()
+	appendArgs, _ := json.Marshal(map[string]any{
+		"path":       "concepts/cerebro-note.md",
+		"heading":    "## Expansão",
+		"content":    "Linha via central.",
+		"repository": "central",
+	})
+	if _, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_append_section",
+		"arguments": json.RawMessage(appendArgs),
+	})); err != nil {
+		t.Fatalf("memory_append_section central falhou: %v", err)
+	}
+	updatedBytes, _ := os.ReadFile(targetFile)
+	if !strings.Contains(string(updatedBytes), "Linha via central.") {
+		t.Fatalf("append não atingiu o arquivo no cerebroPath: %q", string(updatedBytes))
+	}
+
+	// 3. Mesmo com SetCerebroPath ativo, repositório de código (default="my-code-repo") continua bloqueado (ADR-069)
+	codeArgs, _ := json.Marshal(map[string]any{
+		"path":    "docs/blocked.md",
+		"title":   "Proposta em código",
+		"content": "Deve gerar proposta.",
+	})
+	if _, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_write_note",
+		"arguments": json.RawMessage(codeArgs),
+	})); err != nil {
+		t.Fatalf("memory_write_note repo código falhou: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(cerebroDir, "docs", "blocked.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("repositório de código não pode gravar dentro de cerebroPath")
+	}
+	if len(srv.Proposals()) != 1 || srv.Proposals()[0].Repository != "my-code-repo" {
+		t.Fatalf("esperava 1 proposta em my-code-repo, obteve %+v", srv.Proposals())
+	}
+}
+
 func mustRawMessage(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b

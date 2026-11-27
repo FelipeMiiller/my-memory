@@ -83,7 +83,7 @@ func TestIndexAndPurgeSingleFileSQLite(t *testing.T) {
 	}
 
 	// Verifica se hash sumiu após a purga
-	hash, _ := db.GetDocumentHash(ctx, database, notePath)
+	hash, _ := db.GetDocumentHash(ctx, database, "nota.md")
 	if hash != "" {
 		t.Errorf("esperava hash vazio após purga, obteve '%s'", hash)
 	}
@@ -134,9 +134,9 @@ func TestIndexSingleFileUsesFrontmatterTitle(t *testing.T) {
 
 	// 3. Validar: documents.title deve ser o frontmatter.title, NÃO o basename "spec"
 	var storedTitle string
-	if err := database.QueryRowContext(ctx, "SELECT title FROM documents WHERE id = ?", notePath).Scan(&storedTitle); err != nil {
+	if err := database.QueryRowContext(ctx, "SELECT title FROM documents WHERE id = ?", "spec.md").Scan(&storedTitle); err != nil {
 		if err == sql.ErrNoRows {
-			t.Fatalf("documento não encontrado no DB após indexação: %s", notePath)
+			t.Fatalf("documento não encontrado no DB após indexação: %s", "spec.md")
 		}
 		t.Fatalf("erro ao ler title do DB: %v", err)
 	}

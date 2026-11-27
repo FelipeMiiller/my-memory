@@ -53,7 +53,7 @@ func TestIndexPersistsFileMTimeAndSize(t *testing.T) {
 
 	var gotMTime, gotSize, gotUpdatedAt int64
 	if err := database.QueryRow(
-		`SELECT mtime, size, updated_at FROM documents WHERE id = ?`, notePath,
+		`SELECT mtime, size, updated_at FROM documents WHERE id = ?`, "nota.md",
 	).Scan(&gotMTime, &gotSize, &gotUpdatedAt); err != nil {
 		t.Fatalf("erro ao ler documento indexado: %v", err)
 	}

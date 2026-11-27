@@ -77,6 +77,7 @@ type Server struct {
 	proposalPG        *store.PostgresStore
 	proposalSQLite    *sql.DB
 	defaultRepository string
+	cerebroPath       string
 	baseURL           string
 	mu                sync.RWMutex
 	initialized       bool
@@ -111,9 +112,9 @@ func NewServer(name, version string, in io.Reader, out io.Writer, errLog io.Writ
 	s.RegisterTool(ToolMemoryGetHubs, NewMemoryGetHubsHandler(nil))
 	s.RegisterTool(ToolMemoryGetInsights, NewMemoryGetInsightsHandler(nil))
 	s.RegisterTool(ToolMemoryDoctor, NewMemoryDoctorHandler(nil, nil))
-	s.RegisterTool(ToolMemoryWriteNote, newMemoryWriteNoteHandler(nil, ".", s.AddProposal, s.DefaultRepository))
-	s.RegisterTool(ToolMemoryAppendSection, newMemoryAppendSectionHandler(nil, ".", s.AddProposal, s.DefaultRepository))
-	s.RegisterTool(ToolMemoryCompileNote, newMemoryCompileNoteHandler(nil, nil, ".", s.AddProposal, s.DefaultRepository))
+	s.RegisterTool(ToolMemoryWriteNote, newMemoryWriteNoteHandler(nil, ".", s.AddProposal, s.DefaultRepository, s.CerebroPath))
+	s.RegisterTool(ToolMemoryAppendSection, newMemoryAppendSectionHandler(nil, ".", s.AddProposal, s.DefaultRepository, s.CerebroPath))
+	s.RegisterTool(ToolMemoryCompileNote, newMemoryCompileNoteHandler(nil, nil, ".", s.AddProposal, s.DefaultRepository, s.CerebroPath))
 	s.RegisterTool(ToolMemoryVisualizeGraph, NewMemoryVisualizeGraphHandler(nil, ".", s.BaseURL))
 	s.RegisterTool(ToolMemoryGetClusters, NewMemoryGetClustersHandler(nil))
 	s.RegisterTool(ToolMemoryGetImpact, NewMemoryGetImpactHandler(nil))
@@ -205,6 +206,20 @@ func (s *Server) DefaultRepository() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.defaultRepository
+}
+
+// SetCerebroPath configura o caminho local do Cérebro Central (Global Brain) resolvido para escrita MCP.
+func (s *Server) SetCerebroPath(p string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cerebroPath = strings.TrimSpace(p)
+}
+
+// CerebroPath retorna o caminho local do Cérebro Central configurado no servidor MCP.
+func (s *Server) CerebroPath() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cerebroPath
 }
 
 // SetProposalBackend configura os bancos de persistência para propostas ADR-069.

@@ -33,7 +33,7 @@ func TestMemIndexPostgresToleranteAFalhaPorDocumento(t *testing.T) {
 	}
 
 	// O walk é lexical: a-primeiro → b-segundo → c-terceiro. O segundo falha.
-	fake := &fakePostgresStore{failDocID: segundo}
+	fake := &fakePostgresStore{failDocID: "b-segundo.md"}
 	cfg := config.DefaultConfig()
 
 	out := captureStdout(t, func() {
@@ -41,21 +41,21 @@ func TestMemIndexPostgresToleranteAFalhaPorDocumento(t *testing.T) {
 	})
 
 	// (a) O documento DEPOIS da falha foi processado: a varredura não abortou.
-	if !contem(fake.inserted, terceiro) {
-		t.Errorf("a varredura abortou na falha do documento %q; documentos gravados = %v", segundo, fake.inserted)
+	if !contem(fake.inserted, "c-terceiro.md") {
+		t.Errorf("a varredura abortou na falha do documento %q; documentos gravados = %v", "b-segundo.md", fake.inserted)
 	}
-	if !contem(fake.inserted, primeiro) {
+	if !contem(fake.inserted, "a-primeiro.md") {
 		t.Errorf("o documento anterior à falha deveria ter sido gravado; documentos gravados = %v", fake.inserted)
 	}
 
 	// (c) O documento que falhou NÃO conta como indexado.
-	if contem(fake.inserted, segundo) {
+	if contem(fake.inserted, "b-segundo.md") {
 		t.Errorf("o documento que falhou foi contado como indexado: %v", fake.inserted)
 	}
 
 	// (4) O documento que falhou NÃO pode ser podado: ele tem que estar em
 	// activeDocIDs (que é montado antes da gravação).
-	if !contem(fake.activeIDs, segundo) {
+	if !contem(fake.activeIDs, "b-segundo.md") {
 		t.Errorf("o documento que falhou saiu de activeDocIDs e pode ser podado: %v", fake.activeIDs)
 	}
 
@@ -130,7 +130,7 @@ func TestMemIndexSQLiteToleranteAFalhaPorDocumento(t *testing.T) {
 
 	// O documento DEPOIS da falha entrou no índice.
 	var depois int
-	if err := database.QueryRow("SELECT COUNT(*) FROM documents WHERE path = ?", terceiro).Scan(&depois); err != nil {
+	if err := database.QueryRow("SELECT COUNT(*) FROM documents WHERE path = ?", "c-terceiro.md").Scan(&depois); err != nil {
 		t.Fatalf("contando documento posterior: %v", err)
 	}
 	if depois != 1 {
@@ -139,7 +139,7 @@ func TestMemIndexSQLiteToleranteAFalhaPorDocumento(t *testing.T) {
 
 	// O documento que falhou NÃO entrou no índice.
 	var falho int
-	if err := database.QueryRow("SELECT COUNT(*) FROM documents WHERE path = ?", segundo).Scan(&falho); err != nil {
+	if err := database.QueryRow("SELECT COUNT(*) FROM documents WHERE path = ?", "b-segundo.md").Scan(&falho); err != nil {
 		t.Fatalf("contando documento que falhou: %v", err)
 	}
 	if falho != 0 {

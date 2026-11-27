@@ -280,15 +280,56 @@ func DeleteDocumentComplete(ctx context.Context, db *sql.DB, id string) error {
 	return tx.Commit()
 }
 
-// PruneDeletedDocuments identifica e remove documentos sob rootDir que não constam em activeDocIDs
+// PruneDeletedDocuments identifica e remove documentos sob rootDir que não constam em activeDocIDs.
+// Caminhos relativos não são convertidos via filepath.Abs (portabilidade entre ambientes);
+// registros legados com caminho absoluto do SO ainda respeitam o recorte por rootDir.
 func PruneDeletedDocuments(ctx context.Context, db *sql.DB, rootDir string, activeDocIDs []string) ([]string, error) {
-	activeMap := make(map[string]bool, len(activeDocIDs))
+	activeAbs := make(map[string]bool, len(activeDocIDs))
+	activeRel := make(map[string]bool, len(activeDocIDs))
+
+	absRoot := ""
+	cleanRoot := ""
+	if strings.TrimSpace(rootDir) != "" {
+		if abs, err := filepath.Abs(rootDir); err == nil {
+			absRoot = filepath.Clean(abs)
+		} else {
+			absRoot = filepath.Clean(rootDir)
+		}
+		cleanRoot = store.NormalizePathKey(absRoot)
+	}
+
 	for _, id := range activeDocIDs {
-		activeMap[id] = true
-		activeMap[filepath.Clean(id)] = true
-		if abs, err := filepath.Abs(id); err == nil {
-			activeMap[abs] = true
-			activeMap[filepath.Clean(abs)] = true
+		trimmed := strings.TrimSpace(id)
+		if trimmed == "" {
+			continue
+		}
+		if store.IsOSAbsPath(trimmed) {
+			if absKey := store.NormalizePathKey(trimmed); absKey != "" {
+				activeAbs[absKey] = true
+			}
+			if absRoot != "" {
+				cleanID := filepath.Clean(filepath.FromSlash(strings.ReplaceAll(trimmed, `\`, "/")))
+				if absID, err := filepath.Abs(cleanID); err == nil {
+					cleanID = absID
+				}
+				if rel, err := filepath.Rel(absRoot, cleanID); err == nil {
+					rk := store.NormalizeRelPathKey(rel)
+					if rk != "" && rk != ".." && !strings.HasPrefix(rk, "../") && !store.IsOSAbsPath(rk) {
+						activeRel[rk] = true
+					}
+				}
+			}
+			continue
+		}
+
+		rk := store.NormalizeRelPathKey(trimmed)
+		if rk != "" {
+			activeRel[rk] = true
+			if absRoot != "" {
+				if joinedKey := store.NormalizePathKey(filepath.Join(absRoot, filepath.FromSlash(rk))); joinedKey != "" {
+					activeAbs[joinedKey] = true
+				}
+			}
 		}
 	}
 
@@ -299,39 +340,47 @@ func PruneDeletedDocuments(ctx context.Context, db *sql.DB, rootDir string, acti
 	defer rows.Close()
 
 	var toPrune []string
-	cleanRoot := ""
-	if rootDir != "" {
-		if abs, err := filepath.Abs(rootDir); err == nil {
-			cleanRoot = strings.ToLower(filepath.Clean(abs))
-		} else {
-			cleanRoot = strings.ToLower(filepath.Clean(rootDir))
-		}
-	}
-
 	for rows.Next() {
-		var id, path string
-		if err := rows.Scan(&id, &path); err != nil {
+		var id, docPath string
+		if err := rows.Scan(&id, &docPath); err != nil {
 			continue
 		}
 
-		cleanPath := path
-		if abs, err := filepath.Abs(path); err == nil {
-			cleanPath = abs
-		}
-		cleanPathLower := strings.ToLower(filepath.Clean(cleanPath))
+		idAbs := store.IsOSAbsPath(id)
+		pathAbs := store.IsOSAbsPath(docPath)
 
-		if cleanRoot != "" {
-			if !strings.HasPrefix(cleanPathLower, cleanRoot) {
+		if idAbs || pathAbs {
+			candidate := docPath
+			if !pathAbs {
+				candidate = id
+			}
+			candKey := store.NormalizePathKey(candidate)
+			if cleanRoot != "" && candKey != cleanRoot && !strings.HasPrefix(candKey, cleanRoot+"/") {
 				continue
 			}
+
+			isActive := activeAbs[store.NormalizePathKey(id)] || activeAbs[store.NormalizePathKey(docPath)]
+			if !isActive && absRoot != "" {
+				cleanCand := filepath.Clean(filepath.FromSlash(strings.ReplaceAll(candidate, `\`, "/")))
+				if absC, err := filepath.Abs(cleanCand); err == nil {
+					cleanCand = absC
+				}
+				if rel, err := filepath.Rel(absRoot, cleanCand); err == nil {
+					if rk := store.NormalizeRelPathKey(rel); rk != "" && activeRel[rk] {
+						isActive = true
+					}
+				}
+			}
+			if !isActive {
+				toPrune = append(toPrune, id)
+			}
+			continue
 		}
 
-		cleanID := id
-		if abs, err := filepath.Abs(id); err == nil {
-			cleanID = abs
-		}
-
-		if !activeMap[id] && !activeMap[path] && !activeMap[cleanPath] && !activeMap[cleanID] {
+		// Registro já relativo ao vault SQLite: verifica contra activeRel sem usar filepath.Abs.
+		relID := store.NormalizeRelPathKey(id)
+		relPath := store.NormalizeRelPathKey(docPath)
+		if !activeRel[relID] && !activeRel[relPath] {
 			toPrune = append(toPrune, id)
 		}
 	}

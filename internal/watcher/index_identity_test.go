@@ -71,16 +71,18 @@ func TestIndexIdentity(t *testing.T) {
 		t.Errorf("arestas extraídas = %d; want 2", res.EdgesCount)
 	}
 
-	// 1. A aresta resolvida tem as duas pontas no id do documento.
+	const wantDocA, wantDocB = "nota-a.md", "nota-b.md"
+
+	// 1. A aresta resolvida tem as duas pontas no id canônico relativo do documento.
 	var target string
 	err = database.QueryRowContext(ctx,
 		`SELECT target_id FROM graph_edges WHERE source_id = ? AND relation = 'links_to' AND target_id = ?`,
-		docA, docB).Scan(&target)
+		wantDocA, wantDocB).Scan(&target)
 	if err != nil {
 		t.Fatalf("aresta para o documento de destino não encontrada: %v", err)
 	}
-	if target != docB {
-		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, docB)
+	if target != wantDocB {
+		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, wantDocB)
 	}
 
 	// 2. Nenhuma aresta aponta para o texto do título.
@@ -97,7 +99,7 @@ func TestIndexIdentity(t *testing.T) {
 	var dangling string
 	err = database.QueryRowContext(ctx,
 		`SELECT target_id FROM graph_edges WHERE source_id = ? AND target_id = ?`,
-		docA, "Alvo Inexistente").Scan(&dangling)
+		wantDocA, "Alvo Inexistente").Scan(&dangling)
 	if err != nil {
 		t.Fatalf("aresta com alvo não resolvido não encontrada: %v", err)
 	}
@@ -127,30 +129,31 @@ func TestIndexIdentityPostgres(t *testing.T) {
 	writeWatcherNote(t, docA, "Nota A", "Aponta para [[Nota B]] e para [[Alvo Inexistente]].")
 
 	const repo = "repo-watcher-identity"
-	if _, err := IndexSingleFilePostgres(ctx, pgStore, nil, repo, docB, false); err != nil {
+	if _, err := IndexSingleFilePostgresWithRoot(ctx, pgStore, nil, repo, vault, docB, false); err != nil {
 		t.Fatalf("indexando a nota de destino: %v", err)
 	}
-	if _, err := IndexSingleFilePostgres(ctx, pgStore, nil, repo, docA, false); err != nil {
+	if _, err := IndexSingleFilePostgresWithRoot(ctx, pgStore, nil, repo, vault, docA, false); err != nil {
 		t.Fatalf("indexando a nota que referencia: %v", err)
 	}
 
+	const wantDocA, wantDocB = "nota-a.md", "nota-b.md"
 	var target string
 	err = pgStore.DB().QueryRowContext(ctx, `
 		SELECT target_id FROM graph_edges
 		WHERE repository = $1 AND source_id = $2 AND relation = 'links_to' AND target_id = $3
-	`, repo, docA, docB).Scan(&target)
+	`, repo, wantDocA, wantDocB).Scan(&target)
 	if err != nil {
 		t.Fatalf("aresta para o documento de destino não encontrada: %v", err)
 	}
-	if target != docB {
-		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, docB)
+	if target != wantDocB {
+		t.Errorf("destino da aresta = %q; want %q (o documents.id do documento de destino)", target, wantDocB)
 	}
 
 	var dangling string
 	err = pgStore.DB().QueryRowContext(ctx, `
 		SELECT target_id FROM graph_edges
 		WHERE repository = $1 AND source_id = $2 AND target_id = $3
-	`, repo, docA, "Alvo Inexistente").Scan(&dangling)
+	`, repo, wantDocA, "Alvo Inexistente").Scan(&dangling)
 	if err != nil {
 		t.Fatalf("aresta com alvo não resolvido não encontrada: %v", err)
 	}

@@ -71,6 +71,21 @@ func resolveWriteGuard(rawRepo string, defaultRepoFn func() string, rawVaultRoot
 	return false, ""
 }
 
+func resolveTargetVaultRoot(rawVaultRoot, defaultVaultRoot, resolvedRepo string, cerebroPathFn func() string) string {
+	if trimmed := strings.TrimSpace(rawVaultRoot); trimmed != "" {
+		return trimmed
+	}
+	if isCentralRepository(resolvedRepo) && cerebroPathFn != nil {
+		if cp := strings.TrimSpace(cerebroPathFn()); cp != "" {
+			return cp
+		}
+	}
+	if trimmed := strings.TrimSpace(defaultVaultRoot); trimmed != "" {
+		return trimmed
+	}
+	return "."
+}
+
 func formatProposalMarkdown(prop NoteProposal) string {
 	trimmed := strings.TrimSpace(prop.Content)
 	if strings.HasPrefix(trimmed, "---\n") && strings.Contains(trimmed, "proposta:") {
@@ -157,10 +172,10 @@ func NewMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 
 // NewMemoryWriteNoteHandlerWithProposals cria o handler de escrita aplicando imutabilidade ADR-069.
 func NewMemoryWriteNoteHandlerWithProposals(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
-	return newMemoryWriteNoteHandler(engine, defaultVaultRoot, recorder, nil)
+	return newMemoryWriteNoteHandler(engine, defaultVaultRoot, recorder, nil, nil)
 }
 
-func newMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string) ToolHandlerFunc {
+func newMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string, cerebroPathFn func() string) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Path       string        `json:"path"`
@@ -195,17 +210,12 @@ func newMemoryWriteNoteHandler(engine *compiler.SyncEngine, defaultVaultRoot str
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
 		}
 
-		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+		blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot)
+		if blocked {
 			return recordCodeRepoProposal(recorder, resolvedRepo, raw.Path, "write", raw.Title, "", raw.Content)
 		}
 
-		vRoot := defaultVaultRoot
-		if strings.TrimSpace(raw.VaultRoot) != "" {
-			vRoot = raw.VaultRoot
-		}
-		if vRoot == "" {
-			vRoot = "."
-		}
+		vRoot := resolveTargetVaultRoot(raw.VaultRoot, defaultVaultRoot, resolvedRepo, cerebroPathFn)
 
 		var parserEdges []parser.EdgeConnection
 		for _, r := range raw.Relations {
@@ -292,10 +302,10 @@ func NewMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 
 // NewMemoryAppendSectionHandlerWithProposals cria o handler de append aplicando imutabilidade ADR-069.
 func NewMemoryAppendSectionHandlerWithProposals(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
-	return newMemoryAppendSectionHandler(engine, defaultVaultRoot, recorder, nil)
+	return newMemoryAppendSectionHandler(engine, defaultVaultRoot, recorder, nil, nil)
 }
 
-func newMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string) ToolHandlerFunc {
+func newMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string, cerebroPathFn func() string) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Path            string `json:"path"`
@@ -325,7 +335,8 @@ func newMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'content' não pode ser vazio", nil)
 		}
 
-		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+		blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot)
+		if blocked {
 			return recordCodeRepoProposal(recorder, resolvedRepo, raw.Path, "append", "", raw.Heading, raw.Content)
 		}
 
@@ -334,13 +345,7 @@ func newMemoryAppendSectionHandler(engine *compiler.SyncEngine, defaultVaultRoot
 			createIfMissing = *raw.CreateIfMissing
 		}
 
-		vRoot := defaultVaultRoot
-		if strings.TrimSpace(raw.VaultRoot) != "" {
-			vRoot = raw.VaultRoot
-		}
-		if vRoot == "" {
-			vRoot = "."
-		}
+		vRoot := resolveTargetVaultRoot(raw.VaultRoot, defaultVaultRoot, resolvedRepo, cerebroPathFn)
 
 		noteRes, idxRes, err := compiler.AppendAndSyncSectionWithRevision(
 			ctx,
@@ -397,10 +402,10 @@ func NewMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 
 // NewMemoryCompileNoteHandlerWithProposals cria o handler de compilação aplicando imutabilidade ADR-069.
 func NewMemoryCompileNoteHandlerWithProposals(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string, recorder ProposalRecorder) ToolHandlerFunc {
-	return newMemoryCompileNoteHandler(engine, searchFn, defaultVaultRoot, recorder, nil)
+	return newMemoryCompileNoteHandler(engine, searchFn, defaultVaultRoot, recorder, nil, nil)
 }
 
-func newMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string) ToolHandlerFunc {
+func newMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedSearchFunc, defaultVaultRoot string, recorder ProposalRecorder, defaultRepoFn func() string, cerebroPathFn func() string) ToolHandlerFunc {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		var raw struct {
 			Topic      string        `json:"topic"`
@@ -430,7 +435,8 @@ func newMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 			return nil, NewError(CodeInvalidParams, "O parâmetro 'target_path' é obrigatório", nil)
 		}
 
-		if blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot); blocked {
+		blocked, resolvedRepo := resolveWriteGuard(raw.Repository, defaultRepoFn, raw.VaultRoot, defaultVaultRoot)
+		if blocked {
 			return recordCodeRepoProposal(recorder, resolvedRepo, raw.TargetPath, "compile", raw.Title, "", raw.Topic)
 		}
 
@@ -443,13 +449,7 @@ func newMemoryCompileNoteHandler(engine *compiler.SyncEngine, searchFn AdvancedS
 			limit = 5
 		}
 
-		vRoot := defaultVaultRoot
-		if strings.TrimSpace(raw.VaultRoot) != "" {
-			vRoot = raw.VaultRoot
-		}
-		if vRoot == "" {
-			vRoot = "."
-		}
+		vRoot := resolveTargetVaultRoot(raw.VaultRoot, defaultVaultRoot, resolvedRepo, cerebroPathFn)
 
 		var sources []compiler.CompiledSource
 		if searchFn != nil {
@@ -532,7 +532,7 @@ func (s *Server) SetCompilerEngine(engine *compiler.SyncEngine, searchFn Advance
 	if engine != nil && (engine.PGStore != nil || engine.SQLiteDB != nil) {
 		s.SetProposalBackend(engine.PGStore, engine.SQLiteDB)
 	}
-	s.RegisterToolHandler("memory_write_note", newMemoryWriteNoteHandler(engine, defaultVaultRoot, s.AddProposal, s.DefaultRepository))
-	s.RegisterToolHandler("memory_append_section", newMemoryAppendSectionHandler(engine, defaultVaultRoot, s.AddProposal, s.DefaultRepository))
-	s.RegisterToolHandler("memory_compile_note", newMemoryCompileNoteHandler(engine, searchFn, defaultVaultRoot, s.AddProposal, s.DefaultRepository))
+	s.RegisterToolHandler("memory_write_note", newMemoryWriteNoteHandler(engine, defaultVaultRoot, s.AddProposal, s.DefaultRepository, s.CerebroPath))
+	s.RegisterToolHandler("memory_append_section", newMemoryAppendSectionHandler(engine, defaultVaultRoot, s.AddProposal, s.DefaultRepository, s.CerebroPath))
+	s.RegisterToolHandler("memory_compile_note", newMemoryCompileNoteHandler(engine, searchFn, defaultVaultRoot, s.AddProposal, s.DefaultRepository, s.CerebroPath))
 }
