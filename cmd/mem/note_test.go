@@ -135,8 +135,7 @@ func TestRunNoteCLI_IfMatch_Success(t *testing.T) {
 	defer dbHandle.Close()
 
 	var rev int64
-	absPath := filepath.Join(tmpDir, "versioned.md")
-	if err := dbHandle.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+	if err := dbHandle.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, "versioned.md", "versioned.md").Scan(&rev); err != nil {
 		t.Fatalf("query revision: %v", err)
 	}
 	if rev != 1 {
@@ -158,7 +157,7 @@ func TestRunNoteCLI_IfMatch_Success(t *testing.T) {
 		t.Fatalf("erro em runNoteCLI append --if-match 1: %v", err)
 	}
 
-	if err := dbHandle.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, absPath, absPath).Scan(&rev); err != nil {
+	if err := dbHandle.QueryRow(`SELECT revision FROM documents WHERE id = ? OR path = ?`, "versioned.md", "versioned.md").Scan(&rev); err != nil {
 		t.Fatalf("query revision após append: %v", err)
 	}
 	if rev != 2 {

@@ -149,9 +149,14 @@ func TestMemLessonGravaNotaNoVaultCentral(t *testing.T) {
 	}
 	defer database.Close()
 
+	relLessonOS, relErr := filepath.Rel(centralDir, notePath)
+	if relErr != nil {
+		t.Fatalf("erro ao resolver caminho relativo da lição: %v", relErr)
+	}
+	relLessonPath := filepath.ToSlash(relLessonOS)
 	var indexedPath, indexedTitle, indexedCategory, indexedAbstract string
 	err = database.QueryRowContext(ctx,
-		`SELECT path, title, category, abstract FROM documents WHERE id = ?`, notePath).
+		`SELECT path, title, category, abstract FROM documents WHERE id = ?`, relLessonPath).
 		Scan(&indexedPath, &indexedTitle, &indexedCategory, &indexedAbstract)
 	if err != nil {
 		t.Fatalf("a nota não foi indexada em 'documents': %v", err)

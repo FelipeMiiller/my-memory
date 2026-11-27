@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -66,6 +67,13 @@ type WriteRequest struct {
 	// (relative paths would make the precondition check racy across
 	// the cwd of concurrent processes).
 	Path string
+
+	// RelativePath is the repository-relative POSIX path (e.g.
+	// "concepts/auth.md") persisted in documents.path and
+	// committedPayload.relative_path so the index stays portable
+	// across machines. When empty, falls back to DocumentID if it is
+	// not an OS-absolute path, else Path.
+	RelativePath string
 
 	// Content is the new markdown body. Replaces any existing content
 	// at Path atomically (the writer does not merge with the existing
@@ -153,6 +161,7 @@ type WriteResult struct {
 // rule that produced it.
 type committedPayload struct {
 	Path             string   `json:"path"`
+	RelativePath     string   `json:"relative_path,omitempty"`
 	ContentHash      string   `json:"content_hash"`
 	SizeBytes        int      `json:"size_bytes"`
 	Anchors          []string `json:"anchors"`
@@ -194,12 +203,18 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 			ErrWriteFailed, len(req.Content), MaxWriteBytes/(1<<20))
 	}
 
+	dbPath := resolveDBPath(req.RelativePath, req.DocumentID, req.Path)
+
 	docID := req.DocumentID
 	if docID == "" {
 		docID = pathToDocID(req.Path)
+	} else if !isOSAbs(docID) {
+		if norm := normalizePOSIXRel(docID); norm != "" {
+			docID = norm
+		}
 	}
 	var existingID string
-	if err := w.db.QueryRowContext(ctx, `SELECT id FROM documents WHERE id = ? OR path = ? LIMIT 1`, docID, req.Path).Scan(&existingID); err == nil && existingID != "" {
+	if err := w.db.QueryRowContext(ctx, `SELECT id FROM documents WHERE id = ? OR path = ? LIMIT 1`, docID, dbPath).Scan(&existingID); err == nil && existingID != "" {
 		docID = existingID
 	}
 
@@ -251,7 +266,7 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 		newRev = expected + 1
 	} else {
 		var currentRev int64
-		_ = w.db.QueryRowContext(ctx, `SELECT revision FROM documents WHERE id = ? OR path = ? LIMIT 1`, docID, req.Path).Scan(&currentRev)
+		_ = w.db.QueryRowContext(ctx, `SELECT revision FROM documents WHERE id = ? OR path = ? LIMIT 1`, docID, dbPath).Scan(&currentRev)
 		newRev = currentRev + 1
 	}
 
@@ -293,8 +308,13 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 	if req.PolicyEngine != nil {
 		policyDecisionID = policyDecision.String()
 	}
+	payloadRelPath := ""
+	if !isOSAbs(dbPath) {
+		payloadRelPath = dbPath
+	}
 	committedEnv.Payload, _ = json.Marshal(committedPayload{
 		Path:             req.Path,
+		RelativePath:     payloadRelPath,
 		ContentHash:      contentHash,
 		SizeBytes:        len(req.Content),
 		Anchors:          extractWikilinks(req.Content),
@@ -327,7 +347,7 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 			last_event_id= excluded.last_event_id,
 			updated_at   = excluded.updated_at,
 			content_hash = excluded.content_hash
-	`, docID, req.Path, newRev, committedEnv.EventID, now, contentHash)
+	`, docID, dbPath, newRev, committedEnv.EventID, now, contentHash)
 	if err != nil {
 		compensate()
 		return WriteResult{}, fmt.Errorf("%w: upsert document: %v", ErrDatabaseUnavailable, err)
@@ -390,6 +410,50 @@ func writeMarkdownAtomic(path string, content []byte) (err error) {
 		return fmt.Errorf("rename %s -> %s: %w", tmpName, path, err)
 	}
 	return nil
+}
+
+func resolveDBPath(relPath, docID, absPath string) string {
+	if norm := normalizePOSIXRel(relPath); norm != "" {
+		return norm
+	}
+	if docID != "" && !isOSAbs(docID) {
+		if norm := normalizePOSIXRel(docID); norm != "" {
+			return norm
+		}
+	}
+	return absPath
+}
+
+func isOSAbs(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if filepath.IsAbs(trimmed) {
+		return true
+	}
+	slash := strings.ReplaceAll(trimmed, "\\", "/")
+	if strings.HasPrefix(slash, "/") {
+		return true
+	}
+	if len(slash) >= 2 && ((slash[0] >= 'a' && slash[0] <= 'z') || (slash[0] >= 'A' && slash[0] <= 'Z')) && slash[1] == ':' {
+		return true
+	}
+	return false
+}
+
+func normalizePOSIXRel(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" || isOSAbs(trimmed) {
+		return ""
+	}
+	slash := strings.ReplaceAll(trimmed, "\\", "/")
+	cleaned := path.Clean(slash)
+	cleaned = strings.TrimPrefix(cleaned, "./")
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || isOSAbs(cleaned) {
+		return ""
+	}
+	return cleaned
 }
 
 // pathToDocID derives a stable document id from an absolute filesystem

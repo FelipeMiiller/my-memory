@@ -40,6 +40,39 @@ func NewSyncEngine(database *sql.DB, pgStore *store.PostgresStore, emb embedder.
 	}
 }
 
+// SyncFileWithRoot executa a indexação cirúrgica síncrona resolvendo o ID relativo à raiz do vault.
+func (s *SyncEngine) SyncFileWithRoot(ctx context.Context, vaultRoot, absPath string) (*watcher.IndexResult, error) {
+	if s == nil {
+		docID := absPath
+		if vaultRoot != "" {
+			docID = watcher.ResolveRelativeDocID(vaultRoot, absPath)
+		}
+		return &watcher.IndexResult{Action: "skipped", DocID: docID}, nil
+	}
+
+	if s.PGStore != nil {
+		repo := s.RepoSlug
+		if repo == "" {
+			repo = "default"
+		}
+		res, err := watcher.IndexSingleFilePostgresWithRoot(ctx, s.PGStore, s.Emb, repo, vaultRoot, absPath, true)
+		if err != nil {
+			return nil, fmt.Errorf("falha ao sincronizar cirurgicamente no PostgreSQL: %w", err)
+		}
+		return res, nil
+	}
+
+	if s.SQLiteDB != nil {
+		res, err := watcher.IndexSingleFileSQLiteWithRoot(ctx, s.SQLiteDB, s.Emb, s.TQ, vaultRoot, absPath, true)
+		if err != nil {
+			return nil, fmt.Errorf("falha ao sincronizar cirurgicamente no SQLite: %w", err)
+		}
+		return res, nil
+	}
+
+	return &watcher.IndexResult{Action: "skipped", DocID: watcher.ResolveRelativeDocID(vaultRoot, absPath)}, nil
+}
+
 // SyncFile executa a indexação cirúrgica síncrona de um arquivo no storage ativo
 func (s *SyncEngine) SyncFile(ctx context.Context, absPath string) (*watcher.IndexResult, error) {
 	if s == nil {
@@ -90,7 +123,7 @@ func WriteAndSyncNoteWithRevision(
 		return nil, nil, err
 	}
 
-	indexRes, err := sync.SyncFile(ctx, noteRes.AbsPath)
+	indexRes, err := sync.SyncFileWithRoot(ctx, vaultRoot, noteRes.AbsPath)
 	if err != nil {
 		return noteRes, nil, fmt.Errorf("nota gravada em '%s', mas falhou na sincronização: %w", noteRes.Path, err)
 	}
@@ -129,7 +162,7 @@ func AppendAndSyncSectionWithRevision(
 		return nil, nil, err
 	}
 
-	indexRes, err := sync.SyncFile(ctx, noteRes.AbsPath)
+	indexRes, err := sync.SyncFileWithRoot(ctx, vaultRoot, noteRes.AbsPath)
 	if err != nil {
 		return noteRes, nil, fmt.Errorf("seção anexada em '%s', mas falhou na sincronização: %w", noteRes.Path, err)
 	}
@@ -162,7 +195,7 @@ func CompileAndSyncTopicNote(
 		return nil, nil, err
 	}
 
-	indexRes, err := sync.SyncFile(ctx, noteRes.AbsPath)
+	indexRes, err := sync.SyncFileWithRoot(ctx, vaultRoot, noteRes.AbsPath)
 	if err != nil {
 		return noteRes, nil, fmt.Errorf("nota compilada gravada em '%s', mas falhou na sincronização: %w", noteRes.Path, err)
 	}

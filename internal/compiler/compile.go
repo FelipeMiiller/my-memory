@@ -136,9 +136,11 @@ func AppendSectionWithWriter(ctx context.Context, vaultRoot, requestedPath, head
 		if act == "" {
 			act = "user"
 		}
+		posixRel := strings.TrimPrefix(filepath.ToSlash(relPath), "./")
 		writeRes, err := w.Write(ctx, writer.WriteRequest{
-			DocumentID:       absPath,
+			DocumentID:       posixRel,
 			Path:             absPath,
+			RelativePath:     posixRel,
 			Content:          finalBytes,
 			Actor:            act,
 			ExpectedRevision: expectedRevision,

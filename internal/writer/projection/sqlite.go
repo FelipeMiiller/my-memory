@@ -23,6 +23,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
+	"strings"
 
 	"github.com/FelipeMiiller/my-memory/internal/event_runtime"
 )
@@ -105,6 +108,8 @@ func (s *SqliteProjection) Handle(ctx context.Context, env *event_runtime.Envelo
 		}
 	}()
 
+	dbPath := resolveProjectionDBPath(p.RelativePath, env.AggregateID, p.Path)
+
 	// 1. UPSERT documents row (idempotent via ON CONFLICT).
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO documents (id, path, updated_at, content_hash)
@@ -113,7 +118,7 @@ func (s *SqliteProjection) Handle(ctx context.Context, env *event_runtime.Envelo
 			path         = excluded.path,
 			updated_at   = excluded.updated_at,
 			content_hash = excluded.content_hash
-	`, env.AggregateID, p.Path, p.ContentHash); err != nil {
+	`, env.AggregateID, dbPath, p.ContentHash); err != nil {
 		return fmt.Errorf("projection.sqlite: upsert documents: %w", err)
 	}
 
@@ -165,10 +170,55 @@ func (s *SqliteProjection) Handle(ctx context.Context, env *event_runtime.Envelo
 // JSON shape by name and tolerates extra fields. Field order matches
 // writer.committedPayload for round-trip stability.
 type committedPayloadView struct {
-	Path        string   `json:"path"`
-	ContentHash string   `json:"content_hash"`
-	SizeBytes   int      `json:"size_bytes"`
-	Anchors     []string `json:"anchors"`
-	Oversize    bool     `json:"oversize,omitempty"`
-	IfMatch     *int64   `json:"if_match,omitempty"`
+	Path         string   `json:"path"`
+	RelativePath string   `json:"relative_path,omitempty"`
+	ContentHash  string   `json:"content_hash"`
+	SizeBytes    int      `json:"size_bytes"`
+	Anchors      []string `json:"anchors"`
+	Oversize     bool     `json:"oversize,omitempty"`
+	IfMatch      *int64   `json:"if_match,omitempty"`
+}
+
+func resolveProjectionDBPath(relPath, aggregateID, absPath string) string {
+	if norm := normalizePOSIXRel(relPath); norm != "" {
+		return norm
+	}
+	if aggregateID != "" && !isOSAbs(aggregateID) && !strings.HasPrefix(aggregateID, "doc-") {
+		if norm := normalizePOSIXRel(aggregateID); norm != "" {
+			return norm
+		}
+	}
+	return absPath
+}
+
+func isOSAbs(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if filepath.IsAbs(trimmed) {
+		return true
+	}
+	slash := strings.ReplaceAll(trimmed, "\\", "/")
+	if strings.HasPrefix(slash, "/") {
+		return true
+	}
+	if len(slash) >= 2 && ((slash[0] >= 'a' && slash[0] <= 'z') || (slash[0] >= 'A' && slash[0] <= 'Z')) && slash[1] == ':' {
+		return true
+	}
+	return false
+}
+
+func normalizePOSIXRel(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" || isOSAbs(trimmed) {
+		return ""
+	}
+	slash := strings.ReplaceAll(trimmed, "\\", "/")
+	cleaned := path.Clean(slash)
+	cleaned = strings.TrimPrefix(cleaned, "./")
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || isOSAbs(cleaned) {
+		return ""
+	}
+	return cleaned
 }

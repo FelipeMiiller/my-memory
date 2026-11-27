@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +17,119 @@ import (
 	"github.com/FelipeMiiller/my-memory/internal/store"
 	"github.com/FelipeMiiller/my-memory/internal/turboquant"
 )
+
+// ResolveRelativeDocID resolve o identificador canônico POSIX relativo ao vault
+// (ex: "docs/adr/001.md") a partir de rootDir e filePath, garantindo que
+// nenhum caminho absoluto do sistema operacional entre em documents(id, path).
+func ResolveRelativeDocID(rootDir, filePath string) string {
+	trimmed := strings.TrimSpace(filePath)
+	if trimmed == "" {
+		return ""
+	}
+
+	if strings.TrimSpace(rootDir) != "" {
+		if absRoot, err := filepath.Abs(rootDir); err == nil {
+			var absFile string
+			if isOSAbsPath(trimmed) {
+				absFile = filepath.Clean(trimmed)
+			} else {
+				absFile = filepath.Clean(filepath.Join(absRoot, filepath.FromSlash(strings.ReplaceAll(trimmed, "\\", "/"))))
+			}
+			if rel, relErr := filepath.Rel(absRoot, absFile); relErr == nil {
+				norm := normalizeCleanRel(rel)
+				if norm != "" && norm != ".." && !strings.HasPrefix(norm, "../") && !isOSAbsPath(norm) {
+					return norm
+				}
+			}
+		}
+	}
+
+	if !isOSAbsPath(trimmed) {
+		if norm := normalizeCleanRel(trimmed); norm != "" {
+			return norm
+		}
+	}
+
+	absFile := filepath.Clean(trimmed)
+	if abs, err := filepath.Abs(absFile); err == nil {
+		absFile = abs
+	}
+	if foundRoot := findVaultRootUpward(filepath.Dir(absFile)); foundRoot != "" {
+		if rel, err := filepath.Rel(foundRoot, absFile); err == nil {
+			norm := normalizeCleanRel(rel)
+			if norm != "" && norm != ".." && !strings.HasPrefix(norm, "../") && !isOSAbsPath(norm) {
+				return norm
+			}
+		}
+	}
+
+	return filepath.Base(absFile)
+}
+
+func isOSAbsPath(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if filepath.IsAbs(trimmed) {
+		return true
+	}
+	slash := strings.ReplaceAll(trimmed, "\\", "/")
+	if strings.HasPrefix(slash, "/") {
+		return true
+	}
+	return len(slash) >= 2 && ((slash[0] >= 'a' && slash[0] <= 'z') || (slash[0] >= 'A' && slash[0] <= 'Z')) && slash[1] == ':'
+}
+
+func normalizeCleanRel(p string) string {
+	slash := strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
+	if slash == "" {
+		return ""
+	}
+	cleaned := path.Clean(slash)
+	cleaned = strings.TrimPrefix(cleaned, "./")
+	if cleaned == "." {
+		return ""
+	}
+	return cleaned
+}
+
+func findVaultRootUpward(startDir string) string {
+	tempRoot := filepath.Clean(os.TempDir())
+	dir := filepath.Clean(startDir)
+	for dir != "" {
+		parent := filepath.Dir(dir)
+		isFSRoot := parent == dir
+		if !isFSRoot {
+			if info, err := os.Stat(filepath.Join(dir, ".memory", "config.yaml")); err == nil && !info.IsDir() {
+				return dir
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+				return dir
+			}
+			if dir != tempRoot {
+				if info, err := os.Stat(filepath.Join(dir, ".memory", "memory.db")); err == nil && !info.IsDir() {
+					return dir
+				}
+				if matches, err := filepath.Glob(filepath.Join(dir, "*.db")); err == nil && len(matches) > 0 {
+					return dir
+				}
+			}
+		}
+		if isFSRoot {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
+func resolveDiskPath(rootDir, filePath string) string {
+	if rootDir != "" && !isOSAbsPath(filePath) {
+		return filepath.Join(rootDir, filepath.FromSlash(strings.ReplaceAll(filePath, "\\", "/")))
+	}
+	return filePath
+}
 
 // IndexResult reporta o resultado da indexação ou purga cirúrgica de uma nota
 type IndexResult struct {
@@ -36,15 +150,47 @@ func IndexSingleFileSQLite(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
+	return indexSingleFileSQLite(ctx, database, emb, tq, "", filePath, force, false)
+}
+
+// IndexSingleFileSQLiteWithRoot reindexa cirurgicamente uma nota no SQLite com caminho relativo à raiz do vault.
+func IndexSingleFileSQLiteWithRoot(
+	ctx context.Context,
+	database *sql.DB,
+	emb embedder.Embedder,
+	tq *turboquant.Quantizer,
+	rootDir string,
+	filePath string,
+	force bool,
+) (*IndexResult, error) {
+	return indexSingleFileSQLite(ctx, database, emb, tq, rootDir, filePath, force, true)
+}
+
+func indexSingleFileSQLite(
+	ctx context.Context,
+	database *sql.DB,
+	emb embedder.Embedder,
+	tq *turboquant.Quantizer,
+	rootDir string,
+	filePath string,
+	force bool,
+	useRelativeID bool,
+) (*IndexResult, error) {
 	start := time.Now()
 
-	contentBytes, err := os.ReadFile(filePath)
+	diskPath := resolveDiskPath(rootDir, filePath)
+	contentBytes, err := os.ReadFile(diskPath)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao ler arquivo para indexação cirúrgica: %w", err)
 	}
 
 	docID := filePath
-	title := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	dbPath := filePath
+	if useRelativeID {
+		docID = ResolveRelativeDocID(rootDir, filePath)
+		dbPath = docID
+	}
+	title := strings.TrimSuffix(filepath.Base(diskPath), filepath.Ext(diskPath))
 	// ISSUE-010 (2026-09-18): usar frontmatter.title quando existir (alinhado com
 	// preCollectDocTitles e ListDocumentTitles). Sem isso, fuzzy substring match
 	// grava edges tagged_as com target longo (frontmatter.title) enquanto o DB
@@ -93,10 +239,10 @@ func IndexSingleFileSQLite(
 	// Metadados reais do arquivo (ADR-057): o mtime do disco é o instante em que
 	// o AUTOR editou a nota, ao contrário de updated_at, que é o instante em que
 	// nós indexamos. Sem esta distinção o decaimento temporal mede a indexação.
-	mtime, size := store.FileStatValues(filePath)
+	mtime, size := store.FileStatValues(diskPath)
 
 	// 2. Salva documento com content_hash, embed_epoch, abstract e category
-	if err := db.InsertDocumentWithMeta(ctx, database, docID, filePath, title, time.Now().Unix(), currentHash, embedder.EpochFor(emb), abstract, category, mtime, size); err != nil {
+	if err := db.InsertDocumentWithMeta(ctx, database, docID, dbPath, title, time.Now().Unix(), currentHash, embedder.EpochFor(emb), abstract, category, mtime, size); err != nil {
 		return nil, fmt.Errorf("erro ao inserir documento SQLite: %w", err)
 	}
 
@@ -118,7 +264,7 @@ func IndexSingleFileSQLite(
 	// ADR-066: o alvo da aresta é o `documents.id` do documento que ela
 	// nomeia. O watcher não pode reintroduzir a fenda: o primeiro arquivo que
 	// ele toca reescreve as arestas dele.
-	aliasIndex := store.BuildDocumentAliasIndex(store.DocumentIdentitiesFromTitleMap(titleToID), "")
+	aliasIndex := store.BuildDocumentAliasIndex(store.DocumentIdentitiesFromTitleMap(titleToID), rootDir)
 	for _, edge := range connections.Edges {
 		target := store.ResolveEdgeTarget(edge.Target, aliasIndex)
 		_ = db.InsertEdgeWithProps(ctx, database, docID, target, edge.Relation, edge.EpistemicStatus, edge.Weight)
@@ -199,15 +345,47 @@ func IndexSingleFilePostgres(
 	filePath string,
 	force bool,
 ) (*IndexResult, error) {
+	return indexSingleFilePostgres(ctx, s, emb, targetRepo, "", filePath, force, false)
+}
+
+// IndexSingleFilePostgresWithRoot reindexa cirurgicamente uma nota no PostgreSQL com caminho relativo à raiz do vault.
+func IndexSingleFilePostgresWithRoot(
+	ctx context.Context,
+	s *store.PostgresStore,
+	emb embedder.Embedder,
+	targetRepo string,
+	rootDir string,
+	filePath string,
+	force bool,
+) (*IndexResult, error) {
+	return indexSingleFilePostgres(ctx, s, emb, targetRepo, rootDir, filePath, force, true)
+}
+
+func indexSingleFilePostgres(
+	ctx context.Context,
+	s *store.PostgresStore,
+	emb embedder.Embedder,
+	targetRepo string,
+	rootDir string,
+	filePath string,
+	force bool,
+	useRelativeID bool,
+) (*IndexResult, error) {
 	start := time.Now()
 
-	contentBytes, err := os.ReadFile(filePath)
+	diskPath := resolveDiskPath(rootDir, filePath)
+	contentBytes, err := os.ReadFile(diskPath)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao ler arquivo para indexação cirúrgica: %w", err)
 	}
 
 	docID := filePath
-	title := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	dbPath := filePath
+	if useRelativeID {
+		docID = ResolveRelativeDocID(rootDir, filePath)
+		dbPath = docID
+	}
+	title := strings.TrimSuffix(filepath.Base(diskPath), filepath.Ext(diskPath))
 	// ISSUE-010 (2026-09-18): usar frontmatter.title quando existir (alinhado com
 	// preCollectDocTitles e ListDocumentTitles). Sem isso, fuzzy substring match
 	// grava edges tagged_as com target longo (frontmatter.title) enquanto o DB
@@ -251,9 +429,9 @@ func IndexSingleFilePostgres(
 
 	_ = s.DeleteDocumentData(ctx, targetRepo, docID)
 
-	mtime, size := store.FileStatValues(filePath)
+	mtime, size := store.FileStatValues(diskPath)
 
-	if err := s.InsertDocumentWithMeta(ctx, targetRepo, docID, filePath, title, time.Now().Unix(), currentHash, embedder.EpochFor(emb), abstract, category, mtime, size); err != nil {
+	if err := s.InsertDocumentWithMeta(ctx, targetRepo, docID, dbPath, title, time.Now().Unix(), currentHash, embedder.EpochFor(emb), abstract, category, mtime, size); err != nil {
 		return nil, fmt.Errorf("erro ao inserir documento Postgres: %w", err)
 	}
 	connections := parser.ExtractConnections(content)
@@ -270,7 +448,7 @@ func IndexSingleFilePostgres(
 
 	// ADR-066: o mesmo contrato do caminho SQLite — o alvo da aresta é o
 	// `documents.id` do documento que ela nomeia.
-	aliasIndex := store.BuildDocumentAliasIndex(store.DocumentIdentitiesFromTitleMap(titleToID), "")
+	aliasIndex := store.BuildDocumentAliasIndex(store.DocumentIdentitiesFromTitleMap(titleToID), rootDir)
 	for _, edge := range connections.Edges {
 		target := store.ResolveEdgeTarget(edge.Target, aliasIndex)
 		_ = s.InsertEdgeWithProps(ctx, targetRepo, docID, target, edge.Relation, edge.EpistemicStatus, edge.Weight)

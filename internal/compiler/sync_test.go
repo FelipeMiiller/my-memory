@@ -52,9 +52,12 @@ func TestSyncEngine_SQLite(t *testing.T) {
 	if indexRes.Action != "indexed" {
 		t.Errorf("ação esperada 'indexed', obteve '%s'", indexRes.Action)
 	}
+	if indexRes.DocID != "concepts/auth-architecture.md" {
+		t.Errorf("DocID esperado 'concepts/auth-architecture.md', obteve '%s'", indexRes.DocID)
+	}
 
-	// Verifica se foi indexado no banco SQLite
-	hash, err := db.GetDocumentHash(ctx, database, noteRes.AbsPath)
+	// Verifica se foi indexado no banco SQLite usando caminho POSIX relativo
+	hash, err := db.GetDocumentHash(ctx, database, "concepts/auth-architecture.md")
 	if err != nil {
 		t.Fatalf("falha ao consultar hash do documento no SQLite: %v", err)
 	}
@@ -78,6 +81,9 @@ func TestSyncEngine_SQLite(t *testing.T) {
 	if appIdx.Action != "indexed" {
 		t.Errorf("ação esperada 'indexed' após append, obteve '%s'", appIdx.Action)
 	}
+	if appIdx.DocID != "concepts/auth-architecture.md" {
+		t.Errorf("DocID após append incorreto: %s", appIdx.DocID)
+	}
 	if appNote.Path != "concepts/auth-architecture.md" {
 		t.Errorf("caminho da nota inconsistente: %s", appNote.Path)
 	}
@@ -85,7 +91,7 @@ func TestSyncEngine_SQLite(t *testing.T) {
 	// 3. Compilar Tópico e Sincronizar
 	sources := []CompiledSource{
 		{
-			DocPath: noteRes.AbsPath,
+			DocPath: "concepts/auth-architecture.md",
 			Title:   "Autenticação e Sessões",
 			Content: "Fluxo de JWT e OAuth2.",
 			Score:   0.95,
@@ -109,11 +115,52 @@ func TestSyncEngine_SQLite(t *testing.T) {
 	if compIdx.Action != "indexed" {
 		t.Errorf("ação esperada 'indexed' em compilação, obteve '%s'", compIdx.Action)
 	}
+	if compIdx.DocID != "syntheses/auth-synthesis.md" || compNote.Path != "syntheses/auth-synthesis.md" {
+		t.Errorf("caminho/DocID da nota compilada incorreto: path=%s docID=%s", compNote.Path, compIdx.DocID)
+	}
 
-	// Confirma presença da nota compilada no banco
-	compHash, err := db.GetDocumentHash(ctx, database, compNote.AbsPath)
+	// Confirma presença da nota compilada no banco usando caminho POSIX relativo
+	compHash, err := db.GetDocumentHash(ctx, database, "syntheses/auth-synthesis.md")
 	if err != nil || compHash == "" {
 		t.Fatalf("nota compilada não encontrada no SQLite: %v", err)
+	}
+
+	// Garante que ZERO caminhos absolutos do SO foram gravados em documents(id, path) ou event_log.aggregate_id
+	rows, err := database.QueryContext(ctx, `SELECT id, path FROM documents`)
+	if err != nil {
+		t.Fatalf("erro ao consultar documents: %v", err)
+	}
+	defer rows.Close()
+	docCount := 0
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			t.Fatalf("erro ao escanear documents: %v", err)
+		}
+		docCount++
+		for _, val := range []string{id, path} {
+			if filepath.IsAbs(val) || strings.HasPrefix(val, "/") || strings.Contains(val, "\\") || (len(val) >= 2 && val[1] == ':') {
+				t.Errorf("caminho absoluto/OS proibido encontrado em documents: id=%q path=%q", id, path)
+			}
+		}
+	}
+	if docCount != 2 {
+		t.Errorf("esperava exatamente 2 documentos (sem duplicatas absolutas), obteve %d", docCount)
+	}
+
+	evRows, err := database.QueryContext(ctx, `SELECT aggregate_id FROM event_log`)
+	if err != nil {
+		t.Fatalf("erro ao consultar event_log: %v", err)
+	}
+	defer evRows.Close()
+	for evRows.Next() {
+		var aggID string
+		if err := evRows.Scan(&aggID); err != nil {
+			t.Fatalf("erro ao escanear event_log: %v", err)
+		}
+		if filepath.IsAbs(aggID) || strings.HasPrefix(aggID, "/") || strings.Contains(aggID, "\\") || (len(aggID) >= 2 && aggID[1] == ':') {
+			t.Errorf("aggregate_id absoluto/OS proibido em event_log: %q", aggID)
+		}
 	}
 
 }
