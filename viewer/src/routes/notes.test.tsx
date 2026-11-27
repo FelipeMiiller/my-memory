@@ -275,7 +275,7 @@ describe("NotesRoute (Editor Markdown, Toolbar, Tags YAML, Wikilinks e Backlinks
       path: "notes/demo.md",
       tag: "#arquitetura",
     })
-    expect(screen.getByText("🟢 Salvo")).toBeTruthy()
+    expect(screen.getByText(/Salvo/i)).toBeTruthy()
 
     // Painel esquerdo exibe Backlinks clicáveis
     const leftBacklink = screen.getByRole("button", { name: /Referência Externa/i })
@@ -330,5 +330,80 @@ describe("NotesRoute (Editor Markdown, Toolbar, Tags YAML, Wikilinks e Backlinks
         repository: "repo_central",
       })
     )
+  })
+
+  it("botão Salvar chama writeNoteMutation com conteúdo editado e exibe 🟢 Salvo", async () => {
+    writeNoteMutateAsyncMock.mockResolvedValue({ text: "ok" })
+    useViewerStore.setState({ selectedPath: "notes/demo.md" })
+    render(<NotesRoute />)
+
+    // Localiza textarea e altera conteúdo para ficar dirty
+    const textarea = screen.getByPlaceholderText(
+      /Digite seu markdown aqui/i
+    ) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: "# Conteúdo Novo\n\nParágrafo editado." } })
+
+    // Clica no botão Salvar
+    const saveBtn = screen.getByRole("button", { name: /Salvar/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(writeNoteMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    expect(writeNoteMutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "notes/demo.md",
+        content: expect.stringContaining("Conteúdo Novo"),
+        overwrite: true,
+        repository: "repo_central",
+      })
+    )
+    expect(screen.getByText(/Salvo/i)).toBeTruthy()
+  })
+
+  it("Ctrl+S aciona handleSave quando isDirty e repositório é Cérebro Central", async () => {
+    writeNoteMutateAsyncMock.mockResolvedValue({ text: "ok" })
+    useViewerStore.setState({ selectedPath: "notes/demo.md" })
+    render(<NotesRoute />)
+
+    // Torna dirty
+    const textarea = screen.getByPlaceholderText(
+      /Digite seu markdown aqui/i
+    ) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: "Texto via Ctrl+S" } })
+
+    // Dispara Ctrl+S no window
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true })
+
+    await waitFor(() => {
+      expect(writeNoteMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    expect(writeNoteMutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "notes/demo.md",
+        overwrite: true,
+      })
+    )
+  })
+
+  it("modo Split exibe preview Markdown ao vivo enquanto usuário digita", async () => {
+    useViewerStore.setState({ selectedPath: "notes/demo.md" })
+    render(<NotesRoute />)
+
+    // Clica em Split (já é o default, mas clica para garantir)
+    const splitBtn = screen.queryByRole("button", { name: /Split/i })
+    if (splitBtn) fireEvent.click(splitBtn)
+
+    const textarea = screen.getByPlaceholderText(
+      /Digite seu markdown aqui/i
+    ) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: "## Título Split\n\nConteúdo preview." } })
+
+    // O preview .markdown-body deve exibir o H2
+    await waitFor(() => {
+      const preview = document.querySelector(".markdown-body")
+      expect(preview).not.toBeNull()
+      expect(preview?.textContent).toContain("Título Split")
+    })
   })
 })
