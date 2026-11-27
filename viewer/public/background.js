@@ -45,10 +45,39 @@ chrome.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
 
       chrome.tabs.sendMessage(activeTab.id, message, (reply) => {
         if (chrome.runtime.lastError) {
-          sendResponse({
-            ok: false,
-            error: chrome.runtime.lastError.message || "Falha ao comunicar com content-script",
-          });
+          const initialError =
+            chrome.runtime.lastError.message || "Falha ao comunicar com content-script";
+          if (!chrome.scripting?.executeScript) {
+            sendResponse({ ok: false, error: initialError });
+            return;
+          }
+
+          Promise.resolve(
+            chrome.scripting.executeScript({
+              target: { tabId: activeTab.id },
+              files: ["content-script.js"],
+            })
+          )
+            .then(() => {
+              chrome.tabs.sendMessage(activeTab.id, message, (retryReply) => {
+                if (chrome.runtime.lastError) {
+                  sendResponse({
+                    ok: false,
+                    error:
+                      chrome.runtime.lastError.message ||
+                      "Falha ao comunicar com content-script após injeção",
+                  });
+                  return;
+                }
+                sendResponse(retryReply ?? { ok: true });
+              });
+            })
+            .catch((err) => {
+              sendResponse({
+                ok: false,
+                error: err instanceof Error ? err.message : initialError,
+              });
+            });
           return;
         }
         sendResponse(reply ?? { ok: true });

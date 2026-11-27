@@ -27,6 +27,118 @@
     return clicked;
   }
 
+  const BLOCK_TAGS_RE =
+    /<(script|iframe|object|embed|style|svg|math|noscript|template|applet)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+  const STRAY_DANGEROUS_TAG_RE =
+    /<\/?(script|iframe|object|embed|style|svg|math|noscript|template|applet|base|frame|frameset|meta|link)\b[^>]*\/?>/gi;
+  const COMMENT_RE = /<!--[\s\S]*?-->/g;
+  const TAG_RE = /<(\/?)([a-zA-Z0-9:-]+)([^>]*)>/g;
+  const ATTR_RE =
+    /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`|([^\s"'=<>`]+)))?/g;
+
+  function decodeBasicEntities(input) {
+    return input
+      .replace(/&#(\d+);?/g, (_m, dec) => String.fromCharCode(Number(dec) || 0))
+      .replace(/&#x([0-9a-f]+);?/gi, (_m, hex) =>
+        String.fromCharCode(parseInt(hex, 16) || 0)
+      )
+      .replace(/&colon;/gi, ":")
+      .replace(/&tab;/gi, "\t")
+      .replace(/&newline;/gi, "\n");
+  }
+
+  function isUnsafeUri(value) {
+    const decoded = decodeBasicEntities(value)
+      .replace(/[\u0000-\u0020]+/g, "")
+      .toLowerCase();
+    if (
+      decoded.startsWith("javascript:") ||
+      decoded.startsWith("vbscript:") ||
+      decoded.startsWith("data:text/html")
+    ) {
+      return true;
+    }
+    if (decoded.startsWith("data:") && !/^data:image\/(png|jpe?g|gif|webp);/i.test(decoded)) {
+      return true;
+    }
+    return false;
+  }
+
+  function sanitizeTagAttributes(rawAttrs) {
+    if (!rawAttrs.trim()) return "";
+    const kept = [];
+    ATTR_RE.lastIndex = 0;
+    let match;
+    while ((match = ATTR_RE.exec(rawAttrs)) !== null) {
+      const name = match[1];
+      if (!name || name === "/") continue;
+      const lowerName = name.toLowerCase();
+      const val = match[2] ?? match[3] ?? match[4] ?? match[5];
+
+      if (
+        lowerName.startsWith("on") ||
+        lowerName === "srcdoc" ||
+        lowerName === "formaction" ||
+        lowerName === "xlink:href"
+      ) {
+        continue;
+      }
+
+      if (
+        val !== undefined &&
+        (lowerName === "href" ||
+          lowerName === "src" ||
+          lowerName === "action" ||
+          lowerName === "poster" ||
+          lowerName === "data") &&
+        isUnsafeUri(val)
+      ) {
+        continue;
+      }
+
+      if (
+        lowerName === "style" &&
+        val !== undefined &&
+        /javascript:|vbscript:|expression\s*\(|data:text\/html/i.test(
+          decodeBasicEntities(val)
+        )
+      ) {
+        continue;
+      }
+
+      if (val === undefined) {
+        kept.push(name);
+      } else {
+        kept.push(`${name}="${val.replace(/"/g, "&quot;")}"`);
+      }
+    }
+    return kept.length > 0 ? " " + kept.join(" ") : "";
+  }
+
+  function sanitizeCapturedHtml(html, maxLength = 6000) {
+    if (typeof html !== "string" || !html) return "";
+    let clean = html.replace(COMMENT_RE, "");
+    let prev;
+    do {
+      prev = clean;
+      clean = clean.replace(BLOCK_TAGS_RE, "");
+    } while (clean !== prev);
+
+    clean = clean.replace(STRAY_DANGEROUS_TAG_RE, "");
+    clean = clean.replace(TAG_RE, (_full, slash, tag, attrs) => {
+      if (slash) return `</${tag.toLowerCase()}>`;
+      const selfClose = /\/\s*$/.test(attrs);
+      const strippedAttrs = selfClose ? attrs.replace(/\/\s*$/, "") : attrs;
+      const safeAttrs = sanitizeTagAttributes(strippedAttrs);
+      return `<${tag.toLowerCase()}${safeAttrs}${selfClose ? " /" : ""}>`;
+    });
+
+    if (maxLength > 0 && clean.length > maxLength) {
+      clean = clean.slice(0, maxLength).replace(/<[^>]*$/, "");
+    }
+    return clean.trim();
+  }
+
   function extractSmartCapture(mode = "context", expandComments = false) {
     let expandedCount = 0;
     if (expandComments) {
@@ -41,7 +153,7 @@
 
     const contextText = rawMainText.slice(0, 6000);
     const fullText = fullPageText.slice(0, 12000);
-    const html = (mainEl?.innerHTML || "").slice(0, 6000);
+    const html = sanitizeCapturedHtml(mainEl?.innerHTML || "", 6000);
 
     const links = Array.from(document.querySelectorAll("a[href]"))
       .slice(0, 20)
