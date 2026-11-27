@@ -20,7 +20,7 @@ type ResolvedNode struct {
 	AbsolutePath string `json:"absolute_path"`    // Caminho absoluto para o arquivo físico no disco
 	RelativePath string `json:"relative_path"`    // Caminho relativo dentro do vault (ex: "standards/oauth2.md")
 	Anchor       string `json:"anchor,omitempty"` // Âncora / seção / bloco opcional
-	IsCentral    bool   `json:"is_central"`       // True se pertence ao Cofre Central
+	IsCentral    bool   `json:"is_central"`       // True se pertence ao Cérebro Central
 }
 
 // ParseFederatedURI disseca uma URI federada canônica em seus componentes estruturais
@@ -74,7 +74,7 @@ func ResolveFederatedURI(rawURI string, gcfg *config.GlobalConfig, lcfg *config.
 	var matchedRepo *config.RepositoryCatalogEntry
 	isCentral := false
 
-	// 1. Verifica se o destino é o Cofre Central (central ou repo_central)
+	// 1. Verifica se o destino é o Cérebro Central (central ou repo_central)
 	if strings.EqualFold(content, "central") || strings.EqualFold(content, config.CentralRepoID) {
 		repoTarget = config.CentralRepoID
 		docPath = ""
@@ -135,7 +135,7 @@ func ResolveFederatedURI(rawURI string, gcfg *config.GlobalConfig, lcfg *config.
 		}
 	}
 
-	// 3. Resolução para o Cofre Central
+	// 3. Resolução para o Cérebro Central
 	if isCentral {
 		centralPath := ""
 		if lcfg != nil && strings.TrimSpace(lcfg.CentralVault.Path) != "" {

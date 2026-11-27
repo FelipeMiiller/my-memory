@@ -244,7 +244,7 @@ func provisionRootMOC(cleanPath string) error {
 
 	mocContent := `# 🏛️ Central Knowledge Vault
 
-Bem-vindo ao **Cofre Central de Conhecimento** corporativo integrado ao ecossistema [[My-Memory]].
+Bem-vindo ao **Cérebro Central de Conhecimento** corporativo integrado ao ecossistema [[My-Memory]].
 Este vault funciona como a **Memória Global** (*Global Brain*) compartilhada entre repositórios satélites, agentes de IA e equipes de engenharia.
 
 ---
@@ -343,7 +343,7 @@ func provisionMemoryIsolation(cleanPath string) error {
 			return fmt.Errorf("erro ao serializar config central: %w", err)
 		}
 
-		header := []byte("# Configuração Declarativa do Cofre Central (Global Brain)\n\n")
+		header := []byte("# Configuração Declarativa do Cérebro Central (Global Brain)\n\n")
 		content := append(header, data...)
 		if err := os.WriteFile(cfgPath, content, 0644); err != nil {
 			return fmt.Errorf("erro ao salvar .memory/config.yaml central: %w", err)

@@ -370,7 +370,7 @@ func BuildGraphView(docs []RawDoc, edges []RawEdge, rootNode string, maxDepth in
 		}
 	}
 
-	title := "Grafo de Memória (Cofre Central Obsidian)"
+	title := "Grafo de Memória (Cérebro Central Obsidian)"
 	if scope == "repo" {
 		title = "Grafo de Memória do Repositório (Código / AST Graphify)"
 	} else if scope == "all" {
