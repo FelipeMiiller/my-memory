@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -9,6 +10,17 @@ import (
 
 	"github.com/FelipeMiiller/my-memory/internal/store"
 )
+
+// CortexBacklinkItem representa uma nota que referencia a nota consultada no grafo.
+type CortexBacklinkItem struct {
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	MTime    int64  `json:"mtime"`
+	Size     int64  `json:"size"`
+	Category string `json:"category,omitempty"`
+	Abstract string `json:"abstract,omitempty"`
+}
 
 // NoteSummaryItem representa um resumo de nota retornado por /api/cortex/notes/summary.
 type NoteSummaryItem struct {
@@ -54,6 +66,7 @@ func (h *HTTPServer) handleCortexNotesSummary(w http.ResponseWriter, r *http.Req
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"total":       len(notes),
 		"total_notes": len(notes),
 		"total_tags":  len(tags),
 		"notes":       notes,
@@ -123,15 +136,35 @@ func (h *HTTPServer) handleCortexNotesTags(w http.ResponseWriter, r *http.Reques
 		repo := strings.TrimSpace(r.URL.Query().Get("repository"))
 
 		tags := make([]store.VaultTag, 0)
-		backlinks := make([]store.VaultDocument, 0)
+		backlinks := make([]CortexBacklinkItem, 0)
+		taggedDocs := make([]store.VaultDocument, 0)
+		taggedPaths := make([]string, 0)
+		seenBacklinks := make(map[string]bool)
+
+		appendBacklink := func(item CortexBacklinkItem) {
+			key := item.ID
+			if key == "" {
+				key = item.Path
+			}
+			if key == "" || seenBacklinks[key] {
+				return
+			}
+			seenBacklinks[key] = true
+			backlinks = append(backlinks, item)
+		}
 
 		va := h.server.VaultAccess()
+		var resolvedDoc *store.VaultDocument
+		if notePath != "" && va != nil && va.FindDocument != nil {
+			if doc, err := va.FindDocument(r.Context(), repo, notePath); err == nil {
+				resolvedDoc = &doc
+			}
+		}
+
 		if va != nil && va.ListTags != nil {
 			filter := store.TagFilter{}
-			if notePath != "" && va.FindDocument != nil {
-				if doc, err := va.FindDocument(r.Context(), repo, notePath); err == nil {
-					filter.DocumentID = doc.ID
-				}
+			if resolvedDoc != nil {
+				filter.DocumentID = resolvedDoc.ID
 			}
 			if list, err := va.ListTags(r.Context(), repo, filter); err == nil && list != nil {
 				tags = list
@@ -158,18 +191,52 @@ func (h *HTTPServer) handleCortexNotesTags(w http.ResponseWriter, r *http.Reques
 					existingKeys[key] = true
 				}
 			}
+
+			// Backlinks reais de entrada no grafo (graph_edges) para a nota selecionada.
+			targetID := notePath
+			altTargetID := ""
+			if resolvedDoc != nil && resolvedDoc.ID != "" {
+				targetID = resolvedDoc.ID
+				if resolvedDoc.Path != "" && resolvedDoc.Path != resolvedDoc.ID {
+					altTargetID = resolvedDoc.Path
+				}
+			}
+			effectiveRepo := repo
+			if effectiveRepo == "" && h.server != nil {
+				effectiveRepo = strings.TrimSpace(h.server.DefaultRepository())
+			}
+			for _, item := range h.queryIncomingBacklinks(r.Context(), effectiveRepo, targetID, altTargetID) {
+				appendBacklink(item)
+			}
 		}
 
 		if tagName != "" && va != nil && va.FindDocumentsByTag != nil {
 			if docs, err := va.FindDocumentsByTag(r.Context(), repo, tagName); err == nil && docs != nil {
-				backlinks = docs
+				taggedDocs = docs
+				seenPaths := make(map[string]bool, len(docs))
+				for _, d := range docs {
+					if d.Path != "" && !seenPaths[d.Path] {
+						seenPaths[d.Path] = true
+						taggedPaths = append(taggedPaths, d.Path)
+					}
+					appendBacklink(CortexBacklinkItem{
+						ID:    d.ID,
+						Path:  d.Path,
+						Title: d.Title,
+						MTime: d.MTime,
+						Size:  d.Size,
+					})
+				}
 			}
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"path":      notePath,
-			"tags":      tags,
-			"backlinks": backlinks,
+			"path":         notePath,
+			"tag":          tagName,
+			"tags":         tags,
+			"backlinks":    backlinks,
+			"tagged_docs":  taggedDocs,
+			"tagged_paths": taggedPaths,
 		})
 
 	case http.MethodPost:
@@ -215,6 +282,82 @@ func (h *HTTPServer) handleCortexNotesTags(w http.ResponseWriter, r *http.Reques
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "Método não permitido")
 	}
+}
+
+func (h *HTTPServer) queryIncomingBacklinks(ctx context.Context, repo, targetID, altTargetID string) []CortexBacklinkItem {
+	sq, pg := h.cortexBackends()
+	if targetID == "" && altTargetID == "" {
+		return nil
+	}
+	if altTargetID == targetID {
+		altTargetID = ""
+	}
+
+	var items []CortexBacklinkItem
+	switch {
+	case pg != nil && pg.DB() != nil:
+		rows, err := pg.DB().QueryContext(ctx, `
+			SELECT DISTINCT d.id, d.path, COALESCE(d.title, ''), COALESCE(d.size, 0), COALESCE(d.mtime, 0),
+			       COALESCE(d.category, 'resource'), COALESCE(d.abstract, '')
+			FROM graph_edges ge
+			JOIN documents d ON d.id = ge.source_id AND d.repository = ge.repository
+			WHERE ($1 = '' OR ge.repository = $1)
+			  AND (ge.target_id = $2 OR ($3 <> '' AND ge.target_id = $3))
+			  AND ge.source_id <> ge.target_id
+			ORDER BY d.path ASC
+		`, repo, targetID, altTargetID)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item CortexBacklinkItem
+			if scanErr := rows.Scan(&item.ID, &item.Path, &item.Title, &item.Size, &item.MTime, &item.Category, &item.Abstract); scanErr == nil {
+				items = append(items, item)
+			}
+		}
+
+	case sq != nil:
+		rows, err := sq.QueryContext(ctx, `
+			SELECT DISTINCT d.id, d.path, COALESCE(d.title, ''), COALESCE(d.size, 0), COALESCE(d.mtime, 0),
+			       COALESCE(d.category, 'resource'), COALESCE(d.abstract, '')
+			FROM graph_edges ge
+			JOIN documents d ON d.id = ge.source_id
+			WHERE (ge.target_id = ? OR (? <> '' AND ge.target_id = ?))
+			  AND ge.source_id <> ge.target_id
+			ORDER BY d.path ASC
+		`, targetID, altTargetID, altTargetID)
+		if err != nil {
+			rows, err = sq.QueryContext(ctx, `
+				SELECT DISTINCT d.id, d.path, COALESCE(d.title, ''), COALESCE(d.size, 0), COALESCE(d.mtime, 0)
+				FROM graph_edges ge
+				JOIN documents d ON d.id = ge.source_id
+				WHERE (ge.target_id = ? OR (? <> '' AND ge.target_id = ?))
+				  AND ge.source_id <> ge.target_id
+				ORDER BY d.path ASC
+			`, targetID, altTargetID, altTargetID)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var item CortexBacklinkItem
+				if scanErr := rows.Scan(&item.ID, &item.Path, &item.Title, &item.Size, &item.MTime); scanErr == nil {
+					item.Category = "resource"
+					items = append(items, item)
+				}
+			}
+			return items
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item CortexBacklinkItem
+			if scanErr := rows.Scan(&item.ID, &item.Path, &item.Title, &item.Size, &item.MTime, &item.Category, &item.Abstract); scanErr == nil {
+				items = append(items, item)
+			}
+		}
+	}
+	return items
 }
 
 // handleCortexProposals gerencia GET/POST/PATCH /api/cortex/proposals (ADR-069, ADR-073).

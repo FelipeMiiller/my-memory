@@ -332,13 +332,14 @@ func TestCortex_Notes_Summary_Wikilinks_Tags(t *testing.T) {
 		t.Fatalf("GET summary falhou: %v", err)
 	}
 	var sumPayload struct {
+		Total      int `json:"total"`
 		TotalNotes int `json:"total_notes"`
 		TotalTags  int `json:"total_tags"`
 	}
 	_ = json.NewDecoder(sumResp.Body).Decode(&sumPayload)
 	sumResp.Body.Close()
-	if sumPayload.TotalNotes != 2 || sumPayload.TotalTags != 1 {
-		t.Errorf("esperava 2 notas e 1 tag, obteve %+v", sumPayload)
+	if sumPayload.Total != 2 || sumPayload.TotalNotes != 2 || sumPayload.TotalTags != 1 {
+		t.Errorf("esperava total=2, total_notes=2 e total_tags=1, obteve %+v", sumPayload)
 	}
 
 	// Wikilinks
@@ -1267,5 +1268,136 @@ func TestCortex_Chat_ProposalGeneration_CentralAndCodeRepo(t *testing.T) {
 	persisted := srv.Proposals()
 	if len(persisted) != 1 || persisted[0].ID != p2.Proposal.ID || persisted[0].TargetFiles[0] != "docs/arch.md" {
 		t.Fatalf("esperava proposta ADR-069 persistida em note_proposals, obteve %+v", persisted)
+	}
+}
+
+func TestCortex_Notes_Tags_RealGraphBacklinks(t *testing.T) {
+	ctx := context.Background()
+	tempDir := t.TempDir()
+	database, err := db.InitDB(filepath.Join(tempDir, "notes_backlinks.db"))
+	if err != nil {
+		t.Fatalf("InitDB falhou: %v", err)
+	}
+	defer database.Close()
+
+	// Popula documentos, nós e arestas reais no SQLite:
+	// source1.md --(links_to, implements)--> target.md
+	// source2.md --(links_to)--> target.md
+	// target.md  --(links_to)--> target.md (self-loop deve ser ignorado)
+	if err := db.InsertDocumentWithMeta(ctx, database, "target.md", "target.md", "Nota Alvo", 1000, "h1", "e1", "Resumo alvo", "memory", 1000, 120); err != nil {
+		t.Fatalf("InsertDocument target: %v", err)
+	}
+	if err := db.InsertDocumentWithMeta(ctx, database, "notes/source1.md", "notes/source1.md", "Fonte 1", 1001, "h2", "e1", "Resumo fonte 1", "resource", 1001, 200); err != nil {
+		t.Fatalf("InsertDocument source1: %v", err)
+	}
+	if err := db.InsertDocumentWithMeta(ctx, database, "notes/source2.md", "notes/source2.md", "Fonte 2", 1002, "h3", "e1", "Resumo fonte 2", "memory", 1002, 300); err != nil {
+		t.Fatalf("InsertDocument source2: %v", err)
+	}
+	if err := db.InsertDocumentWithMeta(ctx, database, "notes/unrelated.md", "notes/unrelated.md", "Sem Link", 1003, "h4", "e1", "Sem link", "resource", 1003, 50); err != nil {
+		t.Fatalf("InsertDocument unrelated: %v", err)
+	}
+
+	for _, n := range [][3]string{
+		{"target.md", "note", "Nota Alvo"},
+		{"notes/source1.md", "note", "Fonte 1"},
+		{"notes/source2.md", "note", "Fonte 2"},
+		{"notes/unrelated.md", "note", "Sem Link"},
+	} {
+		if _, err := database.ExecContext(ctx, `INSERT OR IGNORE INTO graph_nodes (id, type, name) VALUES (?, ?, ?)`, n[0], n[1], n[2]); err != nil {
+			t.Fatalf("insert graph_node %s: %v", n[0], err)
+		}
+	}
+	for _, e := range [][3]string{
+		{"notes/source1.md", "target.md", "links_to"},
+		{"notes/source1.md", "target.md", "implements"},
+		{"notes/source2.md", "target.md", "links_to"},
+		{"target.md", "target.md", "links_to"},
+	} {
+		if _, err := database.ExecContext(ctx, `INSERT INTO graph_edges (source_id, target_id, relation) VALUES (?, ?, ?)`, e[0], e[1], e[2]); err != nil {
+			t.Fatalf("insert graph_edge %v: %v", e, err)
+		}
+	}
+	if err := db.InsertDocumentTags(ctx, database, "notes/source1.md", []store.TagBinding{
+		{Tag: "adr", Key: "adr"},
+	}); err != nil {
+		t.Fatalf("InsertDocumentTags: %v", err)
+	}
+
+	srv := newTestServer()
+	srv.SetCompilerEngine(compiler.NewSyncEngine(database, nil, nil, nil, "repo_central"), nil, tempDir)
+	srv.SetVaultAccess(VaultAccess{
+		ListDocuments: func(ctx context.Context, repo, ext, folder string) ([]store.VaultDocument, error) {
+			return db.ListVaultDocuments(ctx, database)
+		},
+		FindDocument: func(ctx context.Context, repo, path string) (store.VaultDocument, error) {
+			docs, err := db.FindVaultDocumentsByPath(ctx, database, path)
+			if err != nil || len(docs) == 0 {
+				return store.VaultDocument{}, errors.New("not found")
+			}
+			return docs[0], nil
+		},
+		ListTags: func(ctx context.Context, repo string, filter store.TagFilter) ([]store.VaultTag, error) {
+			return db.ListVaultTags(ctx, database, filter)
+		},
+		FindDocumentsByTag: func(ctx context.Context, repo, tag string) ([]store.VaultDocument, error) {
+			return db.FindVaultDocumentsByTag(ctx, database, tag)
+		},
+	})
+
+	httpSrv := NewHTTPServer(srv, HTTPServerOptions{Addr: ":0", CORSEnabled: true, DefaultRepo: "repo_central"})
+	ts := httptest.NewServer(httpSrv.httpServer.Handler)
+	defer ts.Close()
+
+	// 1. Consulta apenas ?path=target.md (tag == "") deve retornar backlinks reais de graph_edges deduplicados e sem self-loop
+	resp, err := http.Get(ts.URL + "/api/cortex/notes/tags?path=target.md")
+	if err != nil {
+		t.Fatalf("GET /api/cortex/notes/tags?path=target.md falhou: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("esperado 200, obteve %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		Path        string               `json:"path"`
+		Tags        []store.VaultTag     `json:"tags"`
+		Backlinks   []CortexBacklinkItem `json:"backlinks"`
+		TaggedPaths []string             `json:"tagged_paths"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	if len(payload.Backlinks) != 2 {
+		t.Fatalf("esperava 2 backlinks reais para target.md (sem tag e sem self-loop), obteve %d: %+v", len(payload.Backlinks), payload.Backlinks)
+	}
+	if payload.Backlinks[0].Path != "notes/source1.md" || payload.Backlinks[1].Path != "notes/source2.md" {
+		t.Errorf("backlinks inesperados: %+v", payload.Backlinks)
+	}
+	if payload.Backlinks[0].Category != "resource" || payload.Backlinks[0].Abstract != "Resumo fonte 1" {
+		t.Errorf("esperava category/abstract populados no backlink: %+v", payload.Backlinks[0])
+	}
+
+	// 2. Consulta por tag (?tag=adr) deve retornar tagged_docs e tagged_paths
+	tagResp, err := http.Get(ts.URL + "/api/cortex/notes/tags?tag=adr")
+	if err != nil {
+		t.Fatalf("GET /api/cortex/notes/tags?tag=adr falhou: %v", err)
+	}
+	defer tagResp.Body.Close()
+	var tagOnly struct {
+		Backlinks   []CortexBacklinkItem  `json:"backlinks"`
+		TaggedDocs  []store.VaultDocument `json:"tagged_docs"`
+		TaggedPaths []string              `json:"tagged_paths"`
+	}
+	if err := json.NewDecoder(tagResp.Body).Decode(&tagOnly); err != nil {
+		t.Fatalf("decode tagOnly: %v", err)
+	}
+	if len(tagOnly.TaggedPaths) != 1 || tagOnly.TaggedPaths[0] != "notes/source1.md" {
+		t.Errorf("esperava tagged_paths=[notes/source1.md], obteve %+v", tagOnly.TaggedPaths)
+	}
+	if len(tagOnly.TaggedDocs) != 1 || tagOnly.TaggedDocs[0].Path != "notes/source1.md" {
+		t.Errorf("esperava tagged_docs com notes/source1.md, obteve %+v", tagOnly.TaggedDocs)
+	}
+	if len(tagOnly.Backlinks) != 1 || tagOnly.Backlinks[0].Path != "notes/source1.md" {
+		t.Errorf("esperava backlinks com notes/source1.md na busca por tag, obteve %+v", tagOnly.Backlinks)
 	}
 }
