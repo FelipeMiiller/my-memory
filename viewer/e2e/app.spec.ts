@@ -60,8 +60,12 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
     await expect(page).toHaveURL(/\/cortex/, { timeout: 15_000 })
     await expect(page.getByText("Rota não encontrada.")).toHaveCount(0)
 
-    // b) Badge MCP Online visível no CortexTopBar
+    // b) Badge MCP Online e switcher de repositório visíveis no CortexTopBar
     await expect(page.locator("header").getByText("MCP Online")).toBeVisible({ timeout: 15_000 })
+    const repoSelect = page.getByLabel("Repositório Ativo")
+    await expect(repoSelect).toBeVisible()
+    await expect(repoSelect).toContainText("Cérebro (Obsidian)")
+    await expect(repoSelect).toContainText("Repositório Local")
   })
 
   test("deve validar Chat Cortex, seletor de autonomia e Proposta ADR-069", async () => {
@@ -134,7 +138,7 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
     await expect(page.getByText("Prévia da Captura")).not.toBeVisible()
   })
 
-  test("deve navegar para /notes e validar editor, YAML, Wikilink e inspetor", async () => {
+  test("deve navegar para /notes e validar editor Markdown, toolbar, path relativo, proposta e switcher", async () => {
     if (!page.url().startsWith(`chrome-extension://${extensionId}/`)) {
       await page.goto(`chrome-extension://${extensionId}/index.html`)
       await expect(page).toHaveURL(/\/cortex/, { timeout: 15_000 })
@@ -200,9 +204,29 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
       await page.locator("header nav").getByRole("button", { name: "Notas", exact: true }).click()
       await expect(page).toHaveURL(/\/notes/)
 
-      // Painel esquerdo (+ Nova Nota)
+      // Título Editor Markdown sem nomenclatura legada
+      await expect(page.getByText(/Editor Markdown/)).toBeVisible({ timeout: 10_000 })
+      await expect(page.locator("body")).not.toContainText(
+        new RegExp(["frank", "md"].join(""), "i")
+      )
+
+      // Painel esquerdo (+ Nova Nota) e validação estrita de path relativo
       const novaNotaBtn = page.getByRole("button", { name: /Nova Nota/i })
       await expect(novaNotaBtn).toBeVisible({ timeout: 10_000 })
+      await novaNotaBtn.click()
+
+      const newNoteInput = page.getByPlaceholder("notes/meu-novo-assunto.md")
+      await expect(newNoteInput).toBeVisible()
+      await newNoteInput.fill("C:\\evil.md")
+      await page.getByRole("button", { name: "Criar Nota", exact: true }).click()
+      await expect(page.getByRole("alert")).toBeVisible()
+
+      await newNoteInput.fill("../evil.md")
+      await page.getByRole("button", { name: "Criar Nota", exact: true }).click()
+      await expect(page.getByRole("alert")).toBeVisible()
+
+      await page.getByRole("button", { name: "Cancelar", exact: true }).click()
+      await expect(newNoteInput).not.toBeVisible()
 
       // Clica na primeira nota da lista no painel esquerdo
       const firstNote = page.locator("ul button").first()
@@ -223,8 +247,66 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
       await yamlBtn.click()
       await yamlBtn.click()
 
-      // Botão [[Wikilink]]
-      await expect(page.locator("button[title='Inserir [[Wikilink]] com autocomplete']")).toBeVisible()
+      // Alternância Leitura / Split / Editor
+      const leituraBtn = page.getByRole("button", { name: "Leitura", exact: true })
+      const splitBtn = page.getByRole("button", { name: "Split", exact: true })
+      const editorBtn = page.getByRole("button", { name: "Editor", exact: true })
+      const editorTextarea = page.getByPlaceholder(/Digite seu markdown aqui/i)
+
+      await expect(leituraBtn).toBeVisible()
+      await expect(splitBtn).toBeVisible()
+      await expect(editorBtn).toBeVisible()
+
+      await leituraBtn.click()
+      await expect(editorTextarea).not.toBeVisible()
+      await expect(page.locator(".markdown-body")).toBeVisible()
+
+      await editorBtn.click()
+      await expect(editorTextarea).toBeVisible()
+      await expect(page.locator(".markdown-body")).not.toBeVisible()
+
+      await splitBtn.click()
+      await expect(editorTextarea).toBeVisible()
+      await expect(page.locator(".markdown-body")).toBeVisible()
+
+      // Botões da toolbar Markdown (H1, Bullet List, Task List, Blockquote, [[Wikilink]])
+      const h1Btn = page.locator("button[title='H1']")
+      const ulBtn = page.locator("button[title='Bullet List']")
+      const taskBtn = page.locator("button[title='Task List']")
+      const quoteBtn = page.locator("button[title='Blockquote']")
+      const wikilinkBtn = page.locator("button[title='Inserir [[Wikilink]] com autocomplete']")
+
+      await expect(h1Btn).toBeVisible()
+      await expect(ulBtn).toBeVisible()
+      await expect(taskBtn).toBeVisible()
+      await expect(quoteBtn).toBeVisible()
+      await expect(wikilinkBtn).toBeVisible()
+
+      await h1Btn.click()
+      await expect(editorTextarea).toHaveValue(/# Título H1/)
+      await taskBtn.click()
+      await expect(editorTextarea).toHaveValue(/- \[ \] Tarefa/)
+
+      // Banner de Proposta de Alteração (ADR-069)
+      await editorTextarea.fill(
+        "---\ntitle: Proposta E2E\nproposta: true\ntarget_files: [docs/README.md]\n---\n\nConteúdo da proposta"
+      )
+      await expect(page.getByText("Proposta de Alteração (ADR-069)")).toBeVisible()
+
+      // Alternância de repositório no CortexTopBar -> banner somente leitura
+      const repoSelect = page.getByLabel("Repositório Ativo")
+      const localOptionValue = await repoSelect.evaluate((el: HTMLSelectElement) => {
+        const opt = Array.from(el.options).find((o) => o.value !== "repo_central")
+        return opt?.value ?? ""
+      })
+      expect(localOptionValue).not.toBe("")
+      await repoSelect.selectOption(localOptionValue)
+      await expect(page.getByText("Repositório Somente Leitura (ADR-069)")).toBeVisible()
+      await expect(novaNotaBtn).toBeDisabled()
+
+      await repoSelect.selectOption("repo_central")
+      await expect(page.getByText("Repositório Somente Leitura (ADR-069)")).not.toBeVisible()
+      await expect(novaNotaBtn).toBeEnabled()
 
       // Abas do painel direito (Metadados, Tags, Backlinks)
       await expect(page.getByRole("button", { name: "Metadados", exact: true })).toBeVisible()
@@ -235,7 +317,7 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
     }
   })
 
-  test("deve navegar para /graph e validar filtros, canvas e controles de zoom", async () => {
+  test("deve navegar para /graph e validar filtros, canvas, controles de zoom e separação de escopo", async () => {
     if (!page.url().startsWith(`chrome-extension://${extensionId}/`)) {
       await page.goto(`chrome-extension://${extensionId}/index.html`)
       await expect(page).toHaveURL(/\/cortex/, { timeout: 15_000 })
@@ -243,6 +325,16 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
 
     await page.locator("header nav").getByRole("button", { name: "Grafo", exact: true }).click()
     await expect(page).toHaveURL(/\/graph/)
+
+    // Seletor de escopo canônico e sincronização com CortexTopBar
+    const centralScopeBtn = page.getByRole("button", { name: "Cérebro (Obsidian)", exact: true })
+    const localScopeBtn = page.getByRole("button", { name: "Repositório Local", exact: true })
+    const unifiedScopeBtn = page.getByRole("button", { name: "Unificado", exact: true })
+    const repoSelect = page.getByLabel("Repositório Ativo")
+
+    await expect(centralScopeBtn).toBeVisible({ timeout: 15_000 })
+    await expect(localScopeBtn).toBeVisible()
+    await expect(unifiedScopeBtn).toBeVisible()
 
     // Filtros à esquerda
     await expect(page.getByText("Tipos de Nós")).toBeVisible({ timeout: 15_000 })
@@ -254,9 +346,23 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
     await expect(page.locator("button[title='Zoom in']")).toBeVisible()
     await expect(page.locator("button[title='Zoom out']")).toBeVisible()
     await expect(page.locator("button[title='Redefinir câmera']")).toBeVisible()
+
+    // Alternar escopo Repositório Local -> Unificado -> Cérebro (Obsidian)
+    await localScopeBtn.click()
+    await expect(localScopeBtn).toHaveClass(/font-semibold/)
+    await expect(repoSelect).not.toHaveValue("repo_central")
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 15_000 })
+
+    await unifiedScopeBtn.click()
+    await expect(unifiedScopeBtn).toHaveClass(/font-semibold/)
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 15_000 })
+
+    await centralScopeBtn.click()
+    await expect(centralScopeBtn).toHaveClass(/font-semibold/)
+    await expect(repoSelect).toHaveValue("repo_central")
   })
 
-  test("deve navegar pelo menu Mais ▾ (/code, /drift), abrir modal Config e garantir zero erros JS/CORS/HTTP", async () => {
+  test("deve navegar pelo menu Mais ▾ (/code, /drift), validar fluxo PIN no Config e garantir zero erros JS/CORS/HTTP", async () => {
     if (!page.url().startsWith(`chrome-extension://${extensionId}/`)) {
       await page.goto(`chrome-extension://${extensionId}/index.html`)
       await expect(page).toHaveURL(/\/cortex/, { timeout: 15_000 })
@@ -276,9 +382,28 @@ test.describe("My-Memory Chrome Extension MV3 E2E (ADR-072 Pilar 2)", () => {
     await expect(page).toHaveURL(/\/drift/)
     await expect(page.locator("main")).toBeVisible()
 
-    // Modal Config
+    // Modal Config: fluxo completo PIN (bloqueado -> PIN errado -> PIN '1234' -> Bloquear e Sair)
     await page.locator("header nav").getByRole("button", { name: "Config", exact: true }).click()
     await expect(page.getByText("Configurações do Cérebro")).toBeVisible()
+
+    const pinInput = page.getByPlaceholder("Digite o PIN de acesso...")
+    const accessBtn = page.getByRole("button", { name: /Acessar Configurações/i })
+
+    await pinInput.fill("9999")
+    await accessBtn.click()
+    await expect(page.getByText(/PIN incorreto/i)).toBeVisible()
+
+    await pinInput.fill("1234")
+    await accessBtn.click()
+    await expect(page.getByText(/Sincronização com GitHub/i)).toBeVisible()
+
+    const lockBtn = page.getByRole("button", { name: "Bloquear e Sair", exact: true })
+    await expect(lockBtn).toBeVisible()
+    await lockBtn.click()
+
+    await expect(page.getByText("Configurações do Cérebro")).toBeVisible()
+    await expect(page.getByPlaceholder("Digite o PIN de acesso...")).toBeVisible()
+
     await page.locator("button[title='Fechar']").click()
     await expect(page.getByText("Configurações do Cérebro")).not.toBeVisible()
 

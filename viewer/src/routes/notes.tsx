@@ -673,6 +673,8 @@ export function NotesRoute() {
                   <button
                     key={m.id}
                     type="button"
+                    aria-label={m.label}
+                    title={m.label}
                     onClick={() => setViewMode(m.id)}
                     className={`flex items-center gap-1 rounded px-2 py-1 cursor-pointer ${
                       viewMode === m.id
