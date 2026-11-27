@@ -56,7 +56,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: (pin: string) => {
     const currentPin = get().adminPin
-    if (pin === currentPin || currentPin === "") {
+    if (pin === currentPin && currentPin !== "") {
       set({ isAuthenticated: true })
       return true
     }
@@ -68,6 +68,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setAdminPin: (newPin: string) => {
+    if (!newPin.trim()) return
     try {
       localStorage.setItem(STORAGE_KEY_AUTH, newPin)
     } catch {

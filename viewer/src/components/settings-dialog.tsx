@@ -174,7 +174,7 @@ function SettingsDialogContent({ onClose }: { onClose: () => void }) {
                 onClick={logout}
                 className="text-xs h-7"
               >
-                Bloquear
+                Bloquear e Sair
               </Button>
             </div>
 
