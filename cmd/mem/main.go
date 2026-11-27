@@ -949,7 +949,7 @@ func printHelp() {
 	fmt.Println("  mem setup [--central <pasta>] [--engine sqlite|postgres] [--postgres-url <url>] [--mcp-port <porta>] [--yes]")
 	fmt.Println("      Assistente interativo de configuração global (~/.memory/config.yaml) e vinculação de cofre central")
 	fmt.Println("  mem central <status|bootstrap> [opções]")
-	fmt.Println("      Gerencia e audita o Cofre Central de Conhecimento (Global Brain no Google Drive / OneDrive)")
+	fmt.Println("      Gerencia e audita o Cérebro Central de Conhecimento (Global Brain no Google Drive / OneDrive)")
 	fmt.Println("  mem repos")
 	fmt.Println("      Lista todos os repositórios federados registrados no catálogo global")
 	fmt.Println("  mem code-index [--lang=go,py,...] [--include=glob] [--exclude=glob] [--ast-hash] [--no-embed] [--storage=sqlite|postgres] [--db=<arq>] [--repo=<slug>] [<dir>]")

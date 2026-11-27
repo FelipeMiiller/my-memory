@@ -115,7 +115,7 @@ func runStatusCommand(ctx context.Context, defaultRepo string, args []string, ou
 		if _, err := os.Stat(centralPath); err != nil {
 			centralStatus = "⚠️ Inacessível"
 		}
-		fmt.Fprintf(out, "Cofre Central:      %s (%s)\n", centralPath, centralStatus)
+		fmt.Fprintf(out, "Cérebro Central:    %s (%s)\n", centralPath, centralStatus)
 	}
 	fmt.Fprintf(out, "Arquivos no Disco:  %d\n", report.DiskCount)
 	fmt.Fprintf(out, "Arquivos Indexados: %d\n", report.IndexedCount)

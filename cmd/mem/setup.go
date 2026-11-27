@@ -23,7 +23,7 @@ func runSetupCommand(args []string, in io.Reader, out io.Writer) error {
 	setupCmd := flag.NewFlagSet("setup", flag.ContinueOnError)
 	setupCmd.SetOutput(out)
 
-	centralPath := setupCmd.String("central", "", "Caminho da pasta do Cofre Central (Google Drive/OneDrive)")
+	centralPath := setupCmd.String("central", "", "Caminho da pasta do Cérebro Central (Google Drive/OneDrive)")
 	engine := setupCmd.String("engine", "", "Motor de banco de dados: 'postgres' ou 'sqlite'")
 	pgURL := setupCmd.String("postgres-url", "", "URL de conexão PostgreSQL (com pgvector)")
 	mcpPort := setupCmd.Int("mcp-port", 0, "Porta padrão para o servidor MCP HTTP (ex: 8080)")
@@ -67,7 +67,7 @@ func runSetupCommand(args []string, in io.Reader, out io.Writer) error {
 		if currentVal == "" {
 			currentVal = "~/Google Drive/Meu Drive/KnowledgeVault"
 		}
-		fmt.Fprintf(out, "1. Caminho do Cofre Central (Google Drive / OneDrive):\n   [Padrão: %s]: ", currentVal)
+		fmt.Fprintf(out, "1. Caminho do Cérebro Central (Google Drive / OneDrive):\n   [Padrão: %s]: ", currentVal)
 		line, _ := reader.ReadString('\n')
 		line = strings.TrimSpace(line)
 		if line != "" {
@@ -168,14 +168,14 @@ func runSetupCommand(args []string, in io.Reader, out io.Writer) error {
 	if gcfg.CentralVault.Path != "" {
 		expandedCentral := config.ExpandPath(gcfg.CentralVault.Path)
 		if !federation.IsCentralVaultInitialized(expandedCentral) {
-			fmt.Fprintf(out, "🚀 Inicializando estrutura canônica no Cofre Central (%s)...\n", expandedCentral)
+			fmt.Fprintf(out, "🚀 Inicializando estrutura canônica no Cérebro Central (%s)...\n", expandedCentral)
 			if err := federation.BootstrapCentralVault(expandedCentral); err != nil {
 				fmt.Fprintf(out, "⚠️ Aviso no bootstrap do cofre central: %v\n", err)
 			} else {
-				fmt.Fprintf(out, "✨ Cofre Central inicializado com sucesso com 11 pastas canônicas e templates!\n")
+				fmt.Fprintf(out, "✨ Cérebro Central inicializado com sucesso com 11 pastas canônicas e templates!\n")
 			}
 		} else {
-			fmt.Fprintf(out, "ℹ️ Cofre Central em '%s' já inicializado e ativo.\n", expandedCentral)
+			fmt.Fprintf(out, "ℹ️ Cérebro Central em '%s' já inicializado e ativo.\n", expandedCentral)
 		}
 	}
 
@@ -210,7 +210,7 @@ func runCentralCommand(args []string, out io.Writer) error {
 
 	switch action {
 	case "status":
-		fmt.Fprintf(out, "\n=== Status do Cofre Central de Conhecimento (Global Brain) ===\n")
+		fmt.Fprintf(out, "\n=== Status do Cérebro Central de Conhecimento (Global Brain) ===\n")
 		if centralPath == "" {
 			fmt.Fprintln(out, "Status: ⚠️ Não configurado. Execute 'mem setup' para vincular uma pasta no Google Drive/OneDrive.")
 			return nil
@@ -253,11 +253,11 @@ func runCentralCommand(args []string, out io.Writer) error {
 		}
 
 		expanded := config.ExpandPath(chosenPath)
-		fmt.Fprintf(out, "Iniciando Auto-Bootstrap do Cofre Central em: %s...\n", expanded)
+		fmt.Fprintf(out, "Iniciando Auto-Bootstrap do Cérebro Central em: %s...\n", expanded)
 		if err := federation.BootstrapCentralVault(expanded); err != nil {
 			return fmt.Errorf("erro no bootstrap do cofre central: %w", err)
 		}
-		fmt.Fprintln(out, "✅ Cofre Central inicializado com sucesso com 11 pastas canônicas, templates e isolamento.")
+		fmt.Fprintln(out, "✅ Cérebro Central inicializado com sucesso com 11 pastas canônicas, templates e isolamento.")
 
 	default:
 		return fmt.Errorf("ação desconhecida: '%s'. Use 'status' ou 'bootstrap'", action)
