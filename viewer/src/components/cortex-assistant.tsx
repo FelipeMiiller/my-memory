@@ -376,101 +376,78 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
     setActiveModal("review-voice")
   }
 
-  // Abrir seletor Smart Capture e consultar metadados da aba ativa (via content-script.js com fallback local)
-  async function handleOpenSmartCapture() {
-    setActiveModal("smart-capture")
+  function captureActiveTab(
+    mode: "selection" | "context" | "full",
+    expand: boolean,
+    nextModal: "smart-capture" | "preview-capture"
+  ) {
     setIsCapturing(true)
-    try {
-      const viaRuntime = await sendRuntimeCapture(captureMode, false)
-      if (viaRuntime) {
-        setCapturedData(viaRuntime)
-        setIsCapturing(false)
-        return
-      }
-
-      const chromeApis = getChromeExtensionApis()
-      if (chromeApis?.tabs && chromeApis?.scripting) {
-        chromeApis.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
-          const tab = tabs[0]
-          if (tab?.id) {
-            try {
-              const res = await chromeApis.scripting!.executeScript({
-                target: { tabId: tab.id },
-                func: extractCurrentPageDOM,
-                args: [false],
-              })
-              if (res[0]?.result) {
-                setCapturedData(res[0].result)
-              }
-            } catch {
-              setCapturedData({
-                title: tab.title || "Página protegida pelo Chrome",
-                url: tab.url || "",
-                domain: tab.url ? new URL(tab.url).hostname : "chrome",
-                selection: "",
-                contextText: "Esta aba (ex.: chrome://) não permite injeção de script de leitura.",
-                fullText: "",
-                html: "",
-                links: [],
-                media: [],
-                wordCount: 0,
-                collapsedCount: 0,
-              })
-            }
-          }
-          setIsCapturing(false)
-        })
-      } else {
-        setCapturedData(extractCurrentPageDOM(false))
-        setIsCapturing(false)
-      }
-    } catch {
-      setCapturedData(extractCurrentPageDOM(false))
+    const finish = (data: CapturedPageData | null) => {
+      if (data) setCapturedData(data)
       setIsCapturing(false)
+      setActiveModal(nextModal)
     }
+
+    void sendRuntimeCapture(mode, expand)
+      .then((viaRuntime) => {
+        if (viaRuntime) {
+          finish(viaRuntime)
+          return
+        }
+        const chromeApis = getChromeExtensionApis()
+        if (chromeApis?.tabs && chromeApis?.scripting) {
+          chromeApis.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+            const tab = tabs[0]
+            if (tab?.id) {
+              try {
+                const res = await chromeApis.scripting!.executeScript({
+                  target: { tabId: tab.id },
+                  func: extractCurrentPageDOM,
+                  args: [expand],
+                })
+                if (res[0]?.result) {
+                  finish(res[0].result)
+                  return
+                }
+              } catch {
+                if (nextModal === "smart-capture") {
+                  finish({
+                    title: tab.title || "Página protegida pelo Chrome",
+                    url: tab.url || "",
+                    domain: tab.url ? new URL(tab.url).hostname : "chrome",
+                    selection: "",
+                    contextText:
+                      "Esta aba (ex.: chrome://) não permite injeção de script de leitura.",
+                    fullText: "",
+                    html: "",
+                    links: [],
+                    media: [],
+                    wordCount: 0,
+                    collapsedCount: 0,
+                  })
+                  return
+                }
+              }
+            }
+            finish(null)
+          })
+          return
+        }
+        finish(extractCurrentPageDOM(expand))
+      })
+      .catch(() => {
+        finish(nextModal === "smart-capture" ? extractCurrentPageDOM(false) : null)
+      })
   }
 
-  async function handleRunCaptureAndPreview() {
-    setIsCapturing(true)
-    try {
-      const viaRuntime = await sendRuntimeCapture(captureMode, expandComments)
-      if (viaRuntime) {
-        setCapturedData(viaRuntime)
-        setIsCapturing(false)
-        setActiveModal("preview-capture")
-        return
-      }
+  // Abrir seletor Smart Capture e consultar metadados da aba ativa (via content-script.js com fallback local)
+  function handleOpenSmartCapture() {
+    setActiveModal("smart-capture")
+    captureActiveTab(captureMode, false, "smart-capture")
+  }
 
-      const chromeApis = getChromeExtensionApis()
-      if (chromeApis?.tabs && chromeApis?.scripting) {
-        chromeApis.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
-          const tab = tabs[0]
-          if (tab?.id) {
-            try {
-              const res = await chromeApis.scripting!.executeScript({
-                target: { tabId: tab.id },
-                func: extractCurrentPageDOM,
-                args: [expandComments],
-              })
-              if (res[0]?.result) {
-                setCapturedData(res[0].result)
-              }
-            } catch {
-              // keep previous data
-            }
-          }
-          setIsCapturing(false)
-          setActiveModal("preview-capture")
-        })
-      } else {
-        setCapturedData(extractCurrentPageDOM(expandComments))
-        setIsCapturing(false)
-        setActiveModal("preview-capture")
-      }
-    } catch {
-      setIsCapturing(false)
-      setActiveModal("preview-capture")
-    }
+  function handleRunCaptureAndPreview() {
+    captureActiveTab(captureMode, expandComments, "preview-capture")
   }
 
   function updateProposal(msgId: string, patch: Partial<ProposalData>) {
@@ -1272,7 +1249,7 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
               <Button
                 size="sm"
                 disabled={isCapturing}
-                onClick={() => void handleRunCaptureAndPreview()}
+                onClick={handleRunCaptureAndPreview}
                 className="h-7 text-xs bg-[#A855F7] hover:bg-[#9333EA] text-white gap-1"
               >
                 {isCapturing ? "Capturando..." : "Capturar e Pré-visualizar"}
@@ -1399,7 +1376,7 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
         <div className="flex items-end gap-1.5 bg-[#1F2937] border border-[#374151] rounded-xl p-1.5 focus-within:border-[#A855F7] transition-colors">
           <button
             type="button"
-            onClick={() => void handleOpenSmartCapture()}
+            onClick={handleOpenSmartCapture}
             className="p-1.5 text-[#A855F7] hover:bg-[#A855F7]/15 rounded-lg transition-colors cursor-pointer"
             title="Smart Capture (Capturar página atual)"
           >

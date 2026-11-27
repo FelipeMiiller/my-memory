@@ -122,7 +122,7 @@ function GraphRoute() {
             {(
               [
                 { id: "central", label: "Cérebro (Obsidian)" },
-                { id: "repo", label: "Repositório (Código)" },
+                { id: "repo", label: "Repositório Local" },
                 { id: "all", label: "Unificado" },
               ] as const
             ).map((s) => (

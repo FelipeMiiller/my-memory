@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { useHealth } from "@/lib/queries"
+import type { RepositoryItem } from "@/lib/schemas"
 import { useViewerStore } from "@/store/viewer-store"
 
 /**
@@ -25,7 +26,8 @@ export function CortexTopBar() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   })
-  const { setSettingsOpen } = useViewerStore()
+  const { activeRepoId, activeScope, setActiveRepo, setSettingsOpen } =
+    useViewerStore()
   const health = useHealth()
   const [moreOpen, setMoreOpen] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
@@ -33,6 +35,69 @@ export function CortexTopBar() {
   const isMcpOnline =
     health.isSuccess &&
     (health.data?.status === "healthy" || health.data?.status === "ok")
+
+  const repositories: RepositoryItem[] = React.useMemo(() => {
+    const raw = health.data?.repositories
+    const list =
+      raw && raw.length > 0
+        ? raw.slice()
+        : [
+            {
+              id: "repo_central",
+              name: "Cérebro (Obsidian)",
+              scope: "central",
+            },
+            {
+              id: health.data?.default_repo || "default_repo",
+              name: "Repositório Local",
+              scope: "repo",
+              is_default: true,
+            },
+          ]
+
+    if (!list.some((r) => r.scope === "central" || r.id === "repo_central")) {
+      list.unshift({
+        id: "repo_central",
+        name: "Cérebro (Obsidian)",
+        scope: "central",
+      })
+    }
+    if (!list.some((r) => r.scope !== "central" && r.id !== "repo_central")) {
+      list.push({
+        id: health.data?.default_repo || "default_repo",
+        name: "Repositório Local",
+        scope: "repo",
+        is_default: true,
+      })
+    }
+
+    return list.sort((a, b) => {
+      if (a.scope === "central" || a.id === "repo_central") return -1
+      if (b.scope === "central" || b.id === "repo_central") return 1
+      if (a.is_default) return -1
+      if (b.is_default) return 1
+      return 0
+    })
+  }, [health.data])
+
+  const selectedRepoId = React.useMemo(() => {
+    const match = repositories.find((r) => r.id === activeRepoId)
+    if (match) return match.id
+    const targetScope = activeScope === "central" ? "central" : "repo"
+    return (
+      repositories.find((r) => r.scope === targetScope)?.id ??
+      repositories[0]?.id ??
+      "repo_central"
+    )
+  }, [repositories, activeRepoId, activeScope])
+
+  function handleRepoChange(e: React.ChangeEvent<HTMLSelectElement>) {
+    const repoId = e.target.value
+    const repo = repositories.find((r) => r.id === repoId)
+    const scope =
+      repo?.scope === "central" || repoId === "repo_central" ? "central" : "repo"
+    setActiveRepo(repoId, scope)
+  }
 
   React.useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -110,7 +175,20 @@ export function CortexTopBar() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <select
+            aria-label="Repositório Ativo"
+            value={selectedRepoId}
+            onChange={handleRepoChange}
+            className="h-6 max-w-[120px] sm:max-w-[190px] truncate rounded-md border border-[#374151] bg-[#1F2937] px-1.5 text-[11px] font-medium text-[#F9FAFB] outline-none hover:border-[#A855F7]/60 focus:border-[#A855F7] cursor-pointer"
+          >
+            {repositories.map((repo) => (
+              <option key={repo.id} value={repo.id}>
+                {repo.name}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             onClick={handleExpandFullTab}

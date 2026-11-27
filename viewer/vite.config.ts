@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
         generatedRouteTree: "./src/routes/routeTree.gen.ts",
         // ...e é ignorada pela varredura de arquivos de rota, para não virar
         // uma rota fantasma.
-        routeFileIgnorePattern: "routeTree\\.gen\\.ts",
+        routeFileIgnorePattern: "(routeTree\\.gen\\.ts|\\.test\\.tsx?$)",
         autoCodeSplitting: false,
       }),
       react(),

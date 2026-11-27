@@ -429,7 +429,7 @@ describe("schemas zod do contrato MCP", () => {
       repositories: [
         {
           id: "repo_central",
-          name: "Cofre Central (Obsidian)",
+          name: "Cérebro (Obsidian)",
           scope: "central",
           docs_count: 108,
           nodes_count: 133,

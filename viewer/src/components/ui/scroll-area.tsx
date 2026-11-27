@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-function ScrollArea({
+export function ScrollArea({
   className,
   children,
   ...props
@@ -16,23 +16,3 @@ function ScrollArea({
     </div>
   )
 }
-
-function ScrollBar({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<"div"> & {
-  orientation?: "vertical" | "horizontal"
-}) {
-  return (
-    <div
-      data-slot="scroll-area-scrollbar"
-      data-orientation={orientation}
-      aria-hidden="true"
-      className={cn("hidden", className)}
-      {...props}
-    />
-  )
-}
-
-export { ScrollArea, ScrollBar }

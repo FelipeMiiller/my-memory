@@ -11,8 +11,9 @@ import {
   Bold,
   Italic,
   Strikethrough,
-  Heading2,
-  Heading3,
+  List,
+  ListTodo,
+  Quote,
   Braces,
   Type,
   ChevronDown,
@@ -38,6 +39,11 @@ import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { formatBytes, formatUnixDate } from "@/lib/format"
 import { describeUnknownError } from "@/lib/errors"
+import {
+  MARKDOWN_TOOLBAR_ACTIONS,
+  applyMarkdownFormat,
+  validateRelativeNotePath,
+} from "@/lib/note-editor"
 import { validateNotesSearch } from "@/lib/note-search"
 import {
   useFileMetadata,
@@ -108,7 +114,19 @@ function loadFavorites(): string[] {
   }
 }
 
-function NotesRoute() {
+const TOOLBAR_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  bold: Bold,
+  italic: Italic,
+  strike: Strikethrough,
+  ul: List,
+  task: ListTodo,
+  quote: Quote,
+  code: Code,
+  json: Braces,
+  callout: Type,
+}
+
+export function NotesRoute() {
   const navigate = useNavigate()
   const search = Route.useSearch()
 
@@ -133,7 +151,7 @@ function NotesRoute() {
   const metadata = useFileMetadata(selectedPath)
   const writeNoteMutation = useWriteNote()
 
-  // Estado do Editor FrankMD
+  // Estado do Editor Markdown
   const [viewMode, setViewMode] = React.useState<EditorViewMode>("split")
   const [draftState, setDraftState] = React.useState<{
     path: string
@@ -173,6 +191,7 @@ function NotesRoute() {
   const [newNoteTitle, setNewNoteTitle] = React.useState("")
   const [newNoteCategory, setNewNoteCategory] = React.useState("memory")
   const [newNoteTags, setNewNoteTags] = React.useState("")
+  const [newNoteError, setNewNoteError] = React.useState<string | null>(null)
 
   const loadedContent = note.data?.structured?.content
   const activeDraft =
@@ -327,37 +346,38 @@ function NotesRoute() {
     const textarea = textareaRef.current
     if (!textarea) return
 
-    const start = textarea.selectionStart
-    const end = textarea.selectionEnd
-    const selectedText = draftContent.substring(start, end)
-    const textToInsert = selectedText || placeholder
-
-    const newContent =
-      draftContent.substring(0, start) +
-      before +
-      textToInsert +
-      after +
-      draftContent.substring(end)
+    const res = applyMarkdownFormat(
+      draftContent,
+      textarea.selectionStart,
+      textarea.selectionEnd,
+      before,
+      after,
+      placeholder
+    )
 
     setDraftState({
       path: selectedPath,
-      content: newContent,
+      content: res.content,
       dirty: true,
       baseline: loadedContent,
     })
 
     setTimeout(() => {
       textarea.focus()
-      const newCursorPos = start + before.length + textToInsert.length
-      textarea.setSelectionRange(newCursorPos, newCursorPos)
+      textarea.setSelectionRange(res.cursor, res.cursor)
     }, 0)
   }
 
   async function handleCreateNewNote(e: React.FormEvent) {
     e.preventDefault()
     if (isReadOnlyRepo) return
+    const pathError = validateRelativeNotePath(newNotePath)
+    if (pathError) {
+      setNewNoteError(pathError)
+      return
+    }
+    setNewNoteError(null)
     let path = newNotePath.trim()
-    if (!path) return
     if (!path.endsWith(".md")) path += ".md"
 
     const title = newNoteTitle.trim() || path.replace(/\.md$/, "")
@@ -394,12 +414,15 @@ function NotesRoute() {
       setNewNotePath("")
       setNewNoteTitle("")
       setNewNoteTags("")
+      setNewNoteError(null)
       setDraftState(null)
       setFeedbackState(null)
       selectPath(path)
       void navigate({ to: "/notes", search: { path, anchor: "", block: "" } })
     } catch (err: unknown) {
-      alert(`Erro ao criar nota: ${err instanceof Error ? err.message : String(err)}`)
+      setNewNoteError(
+        `Erro ao criar nota: ${err instanceof Error ? err.message : String(err)}`
+      )
     }
   }
 
@@ -456,7 +479,10 @@ function NotesRoute() {
               type="button"
               size="sm"
               disabled={isReadOnlyRepo}
-              onClick={() => setNewNoteOpen(true)}
+              onClick={() => {
+                setNewNoteError(null)
+                setNewNoteOpen(true)
+              }}
               className="gap-1 h-7 text-xs"
               title={isReadOnlyRepo ? "Escrita bloqueada em repositórios de código (ADR-069)" : "Criar nota no Cérebro"}
             >
@@ -584,7 +610,7 @@ function NotesRoute() {
         </Panel>
       </div>
 
-      {/* PAINEL CENTRAL: Editor FrankMD com Números de Linha, YAML Colapsável e Wikilinks */}
+      {/* PAINEL CENTRAL: Editor Markdown com Números de Linha, YAML Colapsável e Wikilinks */}
       <div className="space-y-3 min-w-0">
         {isReadOnlyRepo && (
           <div className="flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
@@ -616,7 +642,7 @@ function NotesRoute() {
             <div className="flex items-center gap-2 min-w-0">
               <FileText className="h-4 w-4 text-primary shrink-0" />
               <span className="font-semibold text-xs truncate">
-                {selectedPath || "Editor FrankMD — Selecione ou crie uma nota"}
+                {selectedPath || "Editor Markdown — Selecione ou crie uma nota"}
               </span>
               {isDirty && (
                 <Badge variant="secondary" className="text-[10px] bg-amber-500/15 text-amber-400">
@@ -673,84 +699,37 @@ function NotesRoute() {
             </div>
           </div>
 
-          {/* Toolbar FrankMD sempre visível no modo edit/split */}
+          {/* Toolbar Markdown sempre visível no modo edit/split */}
           {viewMode !== "read" && (
             <div className="flex flex-wrap items-center gap-1 border-b border-border bg-background px-3 py-1.5 text-xs relative">
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("## ", "", "Título H2")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="H2"
-              >
-                <Heading2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("### ", "", "Título H3")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="H3"
-              >
-                <Heading3 className="h-3.5 w-3.5" />
-              </button>
-              <div className="h-4 w-px bg-border mx-0.5" />
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("**", "**", "negrito")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Negrito (B)"
-              >
-                <Bold className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("*", "*", "itálico")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Itálico (I)"
-              >
-                <Italic className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("~~", "~~", "tachado")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Tachado (S)"
-              >
-                <Strikethrough className="h-3.5 w-3.5" />
-              </button>
-              <div className="h-4 w-px bg-border mx-0.5" />
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("`", "`", "código")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Código (</>)"
-              >
-                <Code className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("```json\n", "\n```", "{}")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Bloco Estruturado ({})"
-              >
-                <Braces className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={isReadOnlyRepo}
-                onClick={() => insertFormat("> [!NOTE]\n> ", "", "Texto")}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                title="Callout / Texto (T)"
-              >
-                <Type className="h-3.5 w-3.5" />
-              </button>
-              <div className="h-4 w-px bg-border mx-0.5" />
+              {MARKDOWN_TOOLBAR_ACTIONS.map((action) => {
+                const Icon = TOOLBAR_ICONS[action.id]
+                return (
+                  <React.Fragment key={action.id}>
+                    <button
+                      type="button"
+                      disabled={isReadOnlyRepo}
+                      onClick={() =>
+                        insertFormat(action.before, action.after, action.placeholder)
+                      }
+                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+                      title={action.title}
+                      aria-label={action.title}
+                    >
+                      {Icon ? (
+                        <Icon className="h-3.5 w-3.5" />
+                      ) : (
+                        <span className="font-mono text-[10px] font-bold leading-none">
+                          {action.title}
+                        </span>
+                      )}
+                    </button>
+                    {action.dividerAfter && (
+                      <div className="h-4 w-px bg-border mx-0.5" />
+                    )}
+                  </React.Fragment>
+                )
+              })}
               <button
                 type="button"
                 disabled={isReadOnlyRepo}
@@ -1063,12 +1042,19 @@ function NotesRoute() {
                   Caminho do Arquivo (relativo)
                 </label>
                 <Input
-                  required
                   placeholder="notes/meu-novo-assunto.md"
                   value={newNotePath}
-                  onChange={(e) => setNewNotePath(e.target.value)}
+                  onChange={(e) => {
+                    setNewNotePath(e.target.value)
+                    setNewNoteError(null)
+                  }}
                   className="font-mono text-xs"
                 />
+                {newNoteError && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {newNoteError}
+                  </p>
+                )}
               </div>
 
               <div>
