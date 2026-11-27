@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, lazy, Suspense } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
-import { ArrowUpRight, ArrowDownLeft, ExternalLink, Filter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ToolPayload } from "@/components/tool-payload"
@@ -23,17 +22,28 @@ import { useViewerStore } from "@/store/viewer-store"
 import {
   useClusters,
   useDegreeHubs,
+  useDrift,
   useInsights,
   usePagerankHubs,
   useVisualizeGraph,
 } from "@/lib/queries"
+
+const CODE_RELATIONS = new Set([
+  "defines",
+  "calls",
+  "references_code",
+  "imports",
+  "inherits",
+  "uses_type",
+  "references",
+])
 
 export const Route = createFileRoute("/graph")({
   component: GraphRoute,
   errorComponent: GraphError,
 })
 
-function GraphRoute() {
+export function GraphRoute() {
   const navigate = useNavigate()
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
   const [hiddenTypes, setHiddenTypes] = useState<Record<string, boolean>>({})
@@ -42,6 +52,7 @@ function GraphRoute() {
   const pagerank = usePagerankHubs()
   const clusters = useClusters()
   const insights = useInsights()
+  const drift = useDrift()
   const graph = useVisualizeGraph()
 
   const { mutate: mutateGraph } = graph
@@ -100,6 +111,33 @@ function GraphRoute() {
     if (!selectedNode) return []
     return rawEdges.filter((e) => e.source === selectedNode)
   }, [rawEdges, selectedNode])
+
+  const codeGraphLinks = useMemo(() => {
+    if (!selectedNode) return []
+    return filteredEdges.filter(
+      (e) =>
+        CODE_RELATIONS.has((e.relation || "").toLowerCase()) &&
+        (e.source === selectedNode || e.target === selectedNode)
+    )
+  }, [filteredEdges, selectedNode])
+
+  const matchedNoteDrift = useMemo(() => {
+    if (!activeNodeObj) return null
+    return (
+      drift.data?.structured?.drifted_notes?.find(
+        (d) => d.note_id === activeNodeObj.id || d.path === activeNodeObj.id
+      ) ?? null
+    )
+  }, [drift.data?.structured?.drifted_notes, activeNodeObj])
+
+  const matchedUncoveredCode = useMemo(() => {
+    if (!activeNodeObj) return null
+    return (
+      drift.data?.structured?.uncovered_code?.find(
+        (c) => c.file_path === activeNodeObj.id
+      ) ?? null
+    )
+  }, [drift.data?.structured?.uncovered_code, activeNodeObj])
 
   return (
     <div className="space-y-4">
@@ -167,7 +205,6 @@ function GraphRoute() {
                   {/* Coluna Esquerda: Filtros de Nós + Legenda */}
                   <div className="rounded-xl border border-border bg-card p-3 space-y-3 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                      <Filter className="h-3.5 w-3.5 text-primary" />
                       <span>Tipos de Nós</span>
                     </div>
 
@@ -272,14 +309,12 @@ function GraphRoute() {
                           className="w-full gap-1.5 text-xs"
                           onClick={() => openNoteInEditor(activeNodeObj.id)}
                         >
-                          <ExternalLink className="h-3.5 w-3.5" />
                           <span>Abrir Nota no Editor</span>
                         </Button>
 
                         <div className="space-y-1.5 pt-2 border-t border-border">
-                          <p className="font-semibold flex items-center gap-1 text-foreground">
-                            <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Backlinks ({backlinks.length})</span>
+                          <p className="font-semibold text-foreground">
+                            Backlinks ({backlinks.length})
                           </p>
                           {backlinks.length === 0 ? (
                             <p className="text-[11px] text-muted-foreground">Nenhum backlink.</p>
@@ -301,9 +336,8 @@ function GraphRoute() {
                         </div>
 
                         <div className="space-y-1.5 pt-2 border-t border-border">
-                          <p className="font-semibold flex items-center gap-1 text-foreground">
-                            <ArrowUpRight className="h-3.5 w-3.5 text-purple-400" />
-                            <span>Forward Links ({forwardLinks.length})</span>
+                          <p className="font-semibold text-foreground">
+                            Forward Links ({forwardLinks.length})
                           </p>
                           {forwardLinks.length === 0 ? (
                             <p className="text-[11px] text-muted-foreground">Nenhum forward link.</p>
@@ -320,6 +354,76 @@ function GraphRoute() {
                                   </button>
                                 </li>
                               ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 pt-2 border-t border-border">
+                          <p className="font-semibold text-foreground">Semantic Drift</p>
+                          {drift.isPending ? (
+                            <p className="text-[11px] text-muted-foreground">Analisando drift...</p>
+                          ) : matchedNoteDrift ? (
+                            <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 space-y-1 text-[11px]">
+                              <div className="flex items-center justify-between gap-1">
+                                <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-300">
+                                  {matchedNoteDrift.severity}
+                                </Badge>
+                                <span className="font-mono text-muted-foreground">
+                                  {matchedNoteDrift.commits_behind} commits atrás
+                                </span>
+                              </div>
+                              <p className="text-foreground">{matchedNoteDrift.reason}</p>
+                            </div>
+                          ) : matchedUncoveredCode ? (
+                            <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 space-y-1 text-[11px]">
+                              <Badge variant="outline" className="text-[10px]">
+                                {matchedUncoveredCode.status}
+                              </Badge>
+                              <p className="text-foreground">{matchedUncoveredCode.suggested_action}</p>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-muted-foreground">
+                              Sem drift detectado para este nó.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 pt-2 border-t border-border">
+                          <div className="flex items-center justify-between gap-1">
+                            <p className="font-semibold text-foreground">
+                              Code Graph links ({codeGraphLinks.length})
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void navigate({ to: "/code" })}
+                              className="text-[10px] text-primary hover:underline cursor-pointer"
+                            >
+                              Code Graph ↗
+                            </button>
+                          </div>
+                          {codeGraphLinks.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              Nenhum vínculo AST para este nó.
+                            </p>
+                          ) : (
+                            <ul className="max-h-28 overflow-y-auto space-y-1">
+                              {codeGraphLinks.map((e, i) => {
+                                const peer = e.source === activeNodeObj.id ? e.target : e.source
+                                return (
+                                  <li key={`${peer}-${e.relation}-${i}`}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedNode(peer)}
+                                      className="w-full flex items-center justify-between gap-1.5 rounded px-2 py-1 text-[11px] font-mono hover:bg-accent cursor-pointer"
+                                    >
+                                      <span className="truncate">{peer}</span>
+                                      <Badge variant="outline" className="text-[9px] px-1 py-0 shrink-0">
+                                        {e.relation}
+                                      </Badge>
+                                    </button>
+                                  </li>
+                                )
+                              })}
                             </ul>
                           )}
                         </div>

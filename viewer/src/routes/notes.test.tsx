@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { NotesRoute } from "./notes"
 import {
   MARKDOWN_TOOLBAR_ACTIONS,
+  addTagToFrontmatter,
   applyMarkdownFormat,
   validateRelativeNotePath,
 } from "@/lib/note-editor"
@@ -12,6 +13,16 @@ import { useViewerStore } from "@/store/viewer-store"
 const navigateMock = vi.fn()
 const writeNoteMutateAsyncMock = vi.fn()
 const addNoteTagMutateAsyncMock = vi.fn()
+
+let mockBacklinks = [
+  {
+    id: "docs/ref.md",
+    path: "docs/ref.md",
+    title: "Referência Externa",
+    mtime: 1_700_000_000,
+    size: 80,
+  },
+]
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (opts: Record<string, unknown>) => ({
@@ -50,7 +61,7 @@ vi.mock("@/lib/queries", () => ({
           structured: {
             path,
             title: "Nota Demo",
-            content: "Texto inicial",
+            content: "---\ntitle: \"Nota Demo\"\ntags: [inicial]\n---\n\nTexto inicial",
           },
           hasStructured: true,
           validationError: null,
@@ -81,10 +92,20 @@ vi.mock("@/lib/queries", () => ({
 
 vi.mock("@/lib/cortex-client", () => ({
   useNotesSummary: () => ({
-    data: { total_notes: 1, total_tags: 0, notes: [], tags: [] },
+    data: { total_notes: 1, total_tags: 1, notes: [], tags: [] },
   }),
-  useWikilinks: () => ({ data: [] }),
-  useNoteTags: () => ({ data: { path: "", tags: [], backlinks: [] } }),
+  useWikilinks: (query: string, _repo?: string, enabled?: boolean) => ({
+    data: enabled
+      ? [
+          {
+            path: "docs/adr/001-sqlite.md",
+            title: "ADR-001 SQLite",
+            label: query ? `ADR-001 (${query})` : "ADR-001 SQLite",
+          },
+        ]
+      : [],
+  }),
+  useNoteTags: () => ({ data: { path: "notes/demo.md", tags: [], backlinks: mockBacklinks } }),
   useAddNoteTag: () => ({
     isPending: false,
     mutateAsync: addNoteTagMutateAsyncMock,
@@ -116,13 +137,40 @@ describe("note-editor helpers", () => {
     const task = applyMarkdownFormat("", 0, 0, "- [ ] ", "", "Tarefa")
     expect(task.content).toBe("- [ ] Tarefa")
   })
+
+  it("addTagToFrontmatter atualiza YAML existente, lista multi-linha e notas sem frontmatter", () => {
+    const res1 = addTagToFrontmatter("---\ntitle: \"A\"\ntags: [sqlite]\n---\n\nCorpo", "#adr")
+    expect(res1.tags).toEqual(["sqlite", "adr"])
+    expect(res1.content).toContain("tags: [sqlite, adr]")
+
+    const dup = addTagToFrontmatter(res1.content, "ADR")
+    expect(dup.tags).toEqual(["sqlite", "adr"])
+
+    const multi = addTagToFrontmatter("---\ntags:\n  - um\n  - dois\n---\n\nCorpo", "tres")
+    expect(multi.tags).toEqual(["um", "dois", "tres"])
+    expect(multi.content).toContain("tags: [um, dois, tres]")
+
+    const noFm = addTagToFrontmatter("# Título", "#nova", "Título")
+    expect(noFm.tags).toEqual(["nova"])
+    expect(noFm.content).toContain('title: "Título"')
+    expect(noFm.content).toContain("tags: [nova]")
+  })
 })
 
-describe("NotesRoute (Editor Markdown, Toolbar e Modal Nova Nota)", () => {
+describe("NotesRoute (Editor Markdown, Toolbar, Tags YAML, Wikilinks e Backlinks)", () => {
   beforeEach(() => {
     navigateMock.mockReset()
     writeNoteMutateAsyncMock.mockReset()
     addNoteTagMutateAsyncMock.mockReset()
+    mockBacklinks = [
+      {
+        id: "docs/ref.md",
+        path: "docs/ref.md",
+        title: "Referência Externa",
+        mtime: 1_700_000_000,
+        size: 80,
+      },
+    ]
     useViewerStore.setState({
       activeRepoId: "repo_central",
       activeScope: "central",
@@ -168,7 +216,7 @@ describe("NotesRoute (Editor Markdown, Toolbar e Modal Nova Nota)", () => {
     }
   })
 
-  it("insere formatação H1, Bullet List, Task List, Blockquote e [[Wikilink]] no textarea", () => {
+  it("insere formatação H1, Bullet List, Task List, Blockquote e autocomplete [[Wikilink]]", () => {
     useViewerStore.setState({ selectedPath: "notes/demo.md" })
     render(<NotesRoute />)
 
@@ -189,8 +237,53 @@ describe("NotesRoute (Editor Markdown, Toolbar e Modal Nova Nota)", () => {
     fireEvent.click(screen.getByTitle("Blockquote"))
     expect(textarea.value).toContain("> Citação")
 
-    fireEvent.click(screen.getByTitle("Inserir [[Wikilink]] com autocomplete"))
-    expect(textarea.value).toContain("[[")
+    fireEvent.change(textarea, {
+      target: { value: "Veja [[adr", selectionStart: 10 },
+    })
+    expect(screen.getByText("Sugestões de [[Wikilink]]")).toBeTruthy()
+    fireEvent.click(screen.getByText("docs/adr/001-sqlite.md"))
+    expect(textarea.value).toContain("[[docs/adr/001-sqlite]]")
+  })
+
+  it("adiciona tag no YAML via + Nova Tag, persiste memory_write_note e exibe 🟢 Salvo", async () => {
+    writeNoteMutateAsyncMock.mockResolvedValue({ text: "ok" })
+    addNoteTagMutateAsyncMock.mockResolvedValue({ tags: ["inicial", "arquitetura"] })
+    useViewerStore.setState({ selectedPath: "notes/demo.md" })
+
+    render(<NotesRoute />)
+
+    // Aba Tags -> + Nova Tag
+    fireEvent.click(screen.getByRole("button", { name: /^Tags$/ }))
+    fireEvent.change(screen.getByPlaceholderText("#nova-tag"), {
+      target: { value: "#arquitetura" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "+ Nova Tag" }))
+
+    await waitFor(() => {
+      expect(writeNoteMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    expect(writeNoteMutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "notes/demo.md",
+        tags: ["inicial", "arquitetura"],
+        overwrite: true,
+        repository: "repo_central",
+        content: expect.stringContaining("tags: [inicial, arquitetura]"),
+      })
+    )
+    expect(addNoteTagMutateAsyncMock).toHaveBeenCalledWith({
+      path: "notes/demo.md",
+      tag: "#arquitetura",
+    })
+    expect(screen.getByText("🟢 Salvo")).toBeTruthy()
+
+    // Painel esquerdo exibe Backlinks clicáveis
+    const leftBacklink = screen.getByRole("button", { name: /Referência Externa/i })
+    fireEvent.click(leftBacklink)
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: "/notes",
+      search: { path: "docs/ref.md", anchor: "", block: "" },
+    })
   })
 
   it("exibe banner somente leitura e bloqueia escrita quando repositório local está ativo", () => {

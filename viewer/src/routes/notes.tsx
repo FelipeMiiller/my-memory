@@ -2,27 +2,15 @@ import * as React from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
 import {
-  FileText,
-  Plus,
-  Save,
-  Eye,
-  Columns2,
-  Code,
-  Bold,
-  Italic,
-  Strikethrough,
-  List,
-  ListTodo,
-  Quote,
-  Braces,
-  Type,
   ChevronDown,
   ChevronRight,
-  Star,
-  Tag,
+  Eye,
+  FileText,
   Link2,
   Lock,
-  GitPullRequest,
+  Plus,
+  Save,
+  Star,
 } from "lucide-react"
 import { NoteMarkdown } from "@/components/note-markdown"
 import { ToolPayload } from "@/components/tool-payload"
@@ -41,6 +29,7 @@ import { formatBytes, formatUnixDate } from "@/lib/format"
 import { describeUnknownError } from "@/lib/errors"
 import {
   MARKDOWN_TOOLBAR_ACTIONS,
+  addTagToFrontmatter,
   applyMarkdownFormat,
   validateRelativeNotePath,
 } from "@/lib/note-editor"
@@ -114,16 +103,49 @@ function loadFavorites(): string[] {
   }
 }
 
-const TOOLBAR_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  bold: Bold,
-  italic: Italic,
-  strike: Strikethrough,
-  ul: List,
-  task: ListTodo,
-  quote: Quote,
-  code: Code,
-  json: Braces,
-  callout: Type,
+const TOOLBAR_LABELS: Record<string, string> = {
+  bold: "B",
+  italic: "I",
+  strike: "S",
+  ul: "•",
+  task: "☑",
+  quote: "❝",
+  code: "</>",
+  json: "{}",
+  callout: "T",
+}
+
+function BacklinksList({
+  items,
+  onSelect,
+  emptyMessage,
+}: {
+  items: Array<{ id: string; path: string; title: string }>
+  onSelect: (path: string) => void
+  emptyMessage: string
+}) {
+  if (items.length === 0) return <EmptyState message={emptyMessage} />
+  return (
+    <ul className="max-h-40 space-y-1 overflow-auto">
+      {items.map((bl) => (
+        <li key={bl.id || bl.path}>
+          <button
+            type="button"
+            onClick={() => onSelect(bl.path)}
+            className="w-full flex items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-accent cursor-pointer"
+          >
+            <Link2 className="h-3 w-3 shrink-0 text-primary" />
+            <div className="min-w-0">
+              <div className="font-medium truncate">{bl.title || bl.path}</div>
+              <div className="text-[10px] font-mono text-muted-foreground truncate">
+                {bl.path}
+              </div>
+            </div>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function NotesRoute() {
@@ -430,11 +452,42 @@ export function NotesRoute() {
     e.preventDefault()
     const tag = newTagInput.trim()
     if (!tag || !selectedPath || isReadOnlyRepo) return
+    const fallbackTitle =
+      parsedYaml?.title ||
+      selectedPath.split("/").pop()?.replace(/\.md$/, "") ||
+      "Nota"
+    const { content: nextContent, tags: nextTags } = addTagToFrontmatter(
+      draftContent,
+      tag,
+      fallbackTitle
+    )
+    const targetPath = selectedPath
     try {
-      await addNoteTagMutation.mutateAsync({ path: selectedPath, tag })
+      await writeNoteMutation.mutateAsync({
+        path: targetPath,
+        content: nextContent,
+        tags: nextTags,
+        overwrite: true,
+        repository: "repo_central",
+      })
+      try {
+        await addNoteTagMutation.mutateAsync({ path: targetPath, tag })
+      } catch {
+        // fallback caso endpoint REST de tags esteja indisponível
+      }
+      setDraftState({
+        path: targetPath,
+        content: nextContent,
+        dirty: false,
+        baseline: loadedContent,
+      })
       setNewTagInput("")
-    } catch {
-      // handled by mutation state
+      setFeedbackState({ path: targetPath, message: "🟢 Salvo" })
+    } catch (err: unknown) {
+      setFeedbackState({
+        path: targetPath,
+        message: `Erro ao salvar tag: ${err instanceof Error ? err.message : String(err)}`,
+      })
     }
   }
 
@@ -608,6 +661,17 @@ export function NotesRoute() {
             </div>
           )}
         </Panel>
+
+        <Panel
+          title="Backlinks"
+          description={`${noteTagsQuery.data?.backlinks?.length ?? 0} referências`}
+        >
+          <BacklinksList
+            items={noteTagsQuery.data?.backlinks ?? []}
+            onSelect={handleSelect}
+            emptyMessage="Nenhum backlink."
+          />
+        </Panel>
       </div>
 
       {/* PAINEL CENTRAL: Editor Markdown com Números de Linha, YAML Colapsável e Wikilinks */}
@@ -626,7 +690,6 @@ export function NotesRoute() {
 
         {isProposalNote && (
           <div className="flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-            <GitPullRequest className="h-4 w-4 shrink-0 text-amber-500" />
             <div>
               <p className="font-semibold">Proposta de Alteração (ADR-069)</p>
               <p className="text-[11px] opacity-90">
@@ -665,9 +728,9 @@ export function NotesRoute() {
               <div className="flex items-center rounded-lg border border-border bg-background p-0.5 text-xs">
                 {(
                   [
-                    { id: "read", icon: Eye, label: "Leitura" },
-                    { id: "split", icon: Columns2, label: "Split" },
-                    { id: "edit", icon: Code, label: "Editor" },
+                    { id: "read", label: "Leitura" },
+                    { id: "split", label: "Split" },
+                    { id: "edit", label: "Editor" },
                   ] as const
                 ).map((m) => (
                   <button
@@ -682,8 +745,8 @@ export function NotesRoute() {
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <m.icon className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">{m.label}</span>
+                    {m.id === "read" && <Eye className="h-3.5 w-3.5" />}
+                    <span>{m.label}</span>
                   </button>
                 ))}
               </div>
@@ -704,34 +767,25 @@ export function NotesRoute() {
           {/* Toolbar Markdown sempre visível no modo edit/split */}
           {viewMode !== "read" && (
             <div className="flex flex-wrap items-center gap-1 border-b border-border bg-background px-3 py-1.5 text-xs relative">
-              {MARKDOWN_TOOLBAR_ACTIONS.map((action) => {
-                const Icon = TOOLBAR_ICONS[action.id]
-                return (
-                  <React.Fragment key={action.id}>
-                    <button
-                      type="button"
-                      disabled={isReadOnlyRepo}
-                      onClick={() =>
-                        insertFormat(action.before, action.after, action.placeholder)
-                      }
-                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-                      title={action.title}
-                      aria-label={action.title}
-                    >
-                      {Icon ? (
-                        <Icon className="h-3.5 w-3.5" />
-                      ) : (
-                        <span className="font-mono text-[10px] font-bold leading-none">
-                          {action.title}
-                        </span>
-                      )}
-                    </button>
-                    {action.dividerAfter && (
-                      <div className="h-4 w-px bg-border mx-0.5" />
-                    )}
-                  </React.Fragment>
-                )
-              })}
+              {MARKDOWN_TOOLBAR_ACTIONS.map((action) => (
+                <React.Fragment key={action.id}>
+                  <button
+                    type="button"
+                    disabled={isReadOnlyRepo}
+                    onClick={() =>
+                      insertFormat(action.before, action.after, action.placeholder)
+                    }
+                    className="rounded px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+                    title={action.title}
+                    aria-label={action.title}
+                  >
+                    <span className="font-mono text-[10px] font-bold leading-none">
+                      {TOOLBAR_LABELS[action.id] ?? action.title}
+                    </span>
+                  </button>
+                  {action.dividerAfter && <div className="h-4 w-px bg-border mx-0.5" />}
+                </React.Fragment>
+              ))}
               <button
                 type="button"
                 disabled={isReadOnlyRepo}
@@ -987,7 +1041,6 @@ export function NotesRoute() {
                 <div className="flex flex-wrap gap-1.5">
                   {visibleTags.map((t) => (
                     <Badge key={t.key} variant="secondary" className="gap-1 text-xs">
-                      <Tag className="h-3 w-3 text-primary" />
                       <span>{t.tag}</span>
                       <span className="text-[10px] opacity-70">{t.count}</span>
                     </Badge>
@@ -998,31 +1051,11 @@ export function NotesRoute() {
           )}
 
           {inspectorTab === "backlinks" && (
-            <div className="space-y-2">
-              {(noteTagsQuery.data?.backlinks ?? []).length === 0 ? (
-                <EmptyState message="Nenhum backlink encontrado para esta nota ou tag." />
-              ) : (
-                <ul className="space-y-1">
-                  {(noteTagsQuery.data?.backlinks ?? []).map((bl) => (
-                    <li key={bl.id}>
-                      <button
-                        type="button"
-                        onClick={() => handleSelect(bl.path)}
-                        className="w-full flex items-center gap-1.5 rounded-md border border-border/60 px-2.5 py-1.5 text-left text-xs hover:bg-accent cursor-pointer"
-                      >
-                        <Link2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{bl.title || bl.path}</div>
-                          <div className="text-[10px] font-mono text-muted-foreground truncate">
-                            {bl.path}
-                          </div>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <BacklinksList
+              items={noteTagsQuery.data?.backlinks ?? []}
+              onSelect={handleSelect}
+              emptyMessage="Nenhum backlink encontrado para esta nota ou tag."
+            />
           )}
         </Panel>
       </div>
