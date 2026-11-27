@@ -222,15 +222,26 @@ func (s *Server) CerebroPath() string {
 	return s.cerebroPath
 }
 
-// SetProposalBackend configura os bancos de persistência para propostas ADR-069.
+// SetProposalBackend configura os bancos de persistência para propostas ADR-069 e tabelas Cortex (ADR-073).
 func (s *Server) SetProposalBackend(pgStore *store.PostgresStore, sqliteDB *sql.DB) {
 	if sqliteDB != nil {
 		_ = db.EnsureProposalTables(context.Background(), sqliteDB)
+		_ = db.EnsureCortexTables(context.Background(), sqliteDB)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.proposalPG = pgStore
 	s.proposalSQLite = sqliteDB
+}
+
+// StorageBackends retorna os backends ativos configurados no servidor MCP (SQLite e PostgreSQL).
+func (s *Server) StorageBackends() (*sql.DB, *store.PostgresStore) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.proposalSQLite, s.proposalPG
 }
 
 // AddProposal registra uma proposta de alteração de Markdown para revisão humana (ADR-069).

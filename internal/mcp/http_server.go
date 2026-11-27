@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/FelipeMiiller/my-memory/internal/store"
 )
 
 // HTTPServer implementa o transporte de rede HTTP e Server-Sent Events (SSE) para o protocolo MCP
@@ -31,9 +34,10 @@ type HTTPServer struct {
 	// para que as tools devolvam a URL real do artefato servido (ADR-059 D-5).
 	boundAddr string
 
-	mu       sync.RWMutex
-	sessions map[string]chan []byte
-	cortex   *CortexState
+	mu            sync.RWMutex
+	sessions      map[string]chan []byte
+	cortex        *CortexState
+	llmHTTPClient *http.Client
 }
 
 // HTTPServerOptions define as configurações para o servidor HTTP MCP
@@ -44,9 +48,10 @@ type HTTPServerOptions struct {
 	// ServedRoot é a raiz publicada pelo transporte: <base>/.mymemory/www/,
 	// com app/ (viewer compilada) e graph/ (artefatos de grafo). Vazio usa
 	// ServedRoot(".").
-	ServedRoot string
-	Logger     *log.Logger
-	RepoLister func(ctx context.Context) []RepositorySummary
+	ServedRoot    string
+	Logger        *log.Logger
+	RepoLister    func(ctx context.Context) []RepositorySummary
+	LLMHTTPClient *http.Client
 }
 
 // RepositorySummary descreve um repositório indexado no cofre
@@ -82,17 +87,23 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 		logger = log.New(io.Discard, "[mcp-http] ", log.LstdFlags)
 	}
 
+	llmClient := opts.LLMHTTPClient
+	if llmClient == nil {
+		llmClient = &http.Client{Timeout: 30 * time.Second}
+	}
+
 	h := &HTTPServer{
-		server:      srv,
-		addr:        opts.Addr,
-		corsEnabled: opts.CORSEnabled,
-		logger:      logger,
-		startedAt:   time.Now(),
-		defaultRepo: opts.DefaultRepo,
-		repoLister:  opts.RepoLister,
-		sessions:    make(map[string]chan []byte),
-		static:      NewStaticHandler(opts.ServedRoot, logger),
-		cortex:      NewCortexState(),
+		server:        srv,
+		addr:          opts.Addr,
+		corsEnabled:   opts.CORSEnabled,
+		logger:        logger,
+		startedAt:     time.Now(),
+		defaultRepo:   opts.DefaultRepo,
+		repoLister:    opts.RepoLister,
+		sessions:      make(map[string]chan []byte),
+		static:        NewStaticHandler(opts.ServedRoot, logger),
+		cortex:        NewCortexState(),
+		llmHTTPClient: llmClient,
 	}
 
 	mux := http.NewServeMux()
@@ -439,6 +450,33 @@ func baseURLFromAddr(addr string) string {
 	}
 
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+// SetLLMHTTPClient injeta um *http.Client customizado para chamadas ao provedor LLM (útil em testes).
+func (h *HTTPServer) SetLLMHTTPClient(c *http.Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c == nil {
+		h.llmHTTPClient = &http.Client{Timeout: 30 * time.Second}
+		return
+	}
+	h.llmHTTPClient = c
+}
+
+func (h *HTTPServer) getLLMHTTPClient() *http.Client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.llmHTTPClient != nil {
+		return h.llmHTTPClient
+	}
+	return &http.Client{Timeout: 30 * time.Second}
+}
+
+func (h *HTTPServer) cortexBackends() (*sql.DB, *store.PostgresStore) {
+	if h == nil || h.server == nil {
+		return nil, nil
+	}
+	return h.server.StorageBackends()
 }
 
 // Shutdown encerra graciosamente o servidor HTTP e fecha as sessões ativas
