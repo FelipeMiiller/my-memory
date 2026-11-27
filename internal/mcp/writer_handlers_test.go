@@ -369,7 +369,32 @@ func TestMCP_CerebroPathResolutionForCentralRepo(t *testing.T) {
 		t.Fatalf("append não atingiu o arquivo no cerebroPath: %q", string(updatedBytes))
 	}
 
-	// 3. Mesmo com SetCerebroPath ativo, repositório de código (default="my-code-repo") continua bloqueado (ADR-069)
+	// 3. compile com repository="repo_central" sem vault_root também resolve via srv.CerebroPath()
+	compileArgs, _ := json.Marshal(map[string]any{
+		"topic":       "Cérebro Central",
+		"target_path": "concepts/compiled-cerebro.md",
+		"title":       "Compilado no Cérebro",
+		"repository":  "repo_central",
+	})
+	compRes, err := srv.handleToolsCall(ctx, mustRawMessage(map[string]any{
+		"name":      "memory_compile_note",
+		"arguments": json.RawMessage(compileArgs),
+	}))
+	if err != nil {
+		t.Fatalf("memory_compile_note repo_central falhou: %v", err)
+	}
+	if compRes.(CallToolResult).IsError {
+		t.Fatalf("memory_compile_note repo_central retornou erro: %s", compRes.(CallToolResult).Content[0].Text)
+	}
+	compiledFile := filepath.Join(cerebroDir, "concepts", "compiled-cerebro.md")
+	if _, statErr := os.Stat(compiledFile); statErr != nil {
+		t.Fatalf("arquivo compilado deveria ter sido criado em cerebroPath (%s): %v", compiledFile, statErr)
+	}
+	if _, cwdErr := os.Stat(filepath.Join(cwdSandbox, "concepts", "compiled-cerebro.md")); !os.IsNotExist(cwdErr) {
+		t.Fatalf("não deveria criar arquivo compilado no CWD quando cerebroPath está configurado para repo_central")
+	}
+
+	// 4. Mesmo com SetCerebroPath ativo, repositório de código (default="my-code-repo") continua bloqueado (ADR-069)
 	codeArgs, _ := json.Marshal(map[string]any{
 		"path":    "docs/blocked.md",
 		"title":   "Proposta em código",
