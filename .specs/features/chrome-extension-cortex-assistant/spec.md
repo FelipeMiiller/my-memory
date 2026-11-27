@@ -61,14 +61,14 @@ Todas as rotas abaixo devem ser registradas em `isProtocolPath(urlPath)` no `htt
 | `POST` | `/api/cortex/chat` | Envio de mensagem no chat com contexto da página, Skill ativa e loop de tool calling | `{ session_id, message, page_context?, autonomy_mode }` → SSE ou JSON `{ reply, tool_calls[], proposal? }` |
 | `GET` | `/api/cortex/sessions` | Listar histórico de conversas do usuário | `{ sessions: [{ id, title, domain, updated_at }] }` |
 | `POST` | `/api/cortex/sessions` | Criar, renomear, arquivar ou excluir conversa | `{ action, id?, title? }` |
-| `GET` | `/api/cortex/tasks` | Listar tarefas multi-etapas em andamento ou concluídas | `{ tasks: [{ id, goal, status, steps[], current_step }] }` |
-| `POST` | `/api/cortex/tasks/action` | Intervenção humana em tarefa (`pause`, `resume`, `cancel`, `approve_step`, `reject_step`) | `{ task_id, action, feedback? }` |
+| `GET` | `/api/cortex/tasks` | Listar tarefas multi-etapas em andamento ou concluídas | `{ tasks: [{ id, session_id, title, status, steps[], current_step }] }` |
+| `POST` | `/api/cortex/tasks/action` | Intervenção humana em tarefa (`pause`, `resume`, `cancel`, `approve_step`, `reject_step`) | `{ task_id, action, step_id? }` |
 | `GET` | `/api/cortex/memory` | Consultar as 4 camadas de memória (Usuário, Tarefas, Contexto, Operacional) | `?layer=user\|task\|context\|operational` |
-| `POST` | `/api/cortex/memory` | Persistir aprendizado operacional ou preferência no SQLite/Postgres | `{ layer, key, value, domain? }` |
-| `GET` | `/api/cortex/skills` | Listar Skills disponíveis em `skills/` e no cofre | `{ skills: [{ id, name, domains[], description, enabled }] }` |
+| `POST` | `/api/cortex/memory` | Persistir aprendizado operacional ou preferência no SQLite/Postgres | `{ layer, key, content, domain? }` |
+| `GET` | `/api/cortex/skills` | Listar Skills disponíveis em `skills/` e no cofre | `{ skills: [{ id, name, domains[], description, enabled, path }] }` |
 | `GET/PUT` | `/api/cortex/config` | Ler e atualizar nível de autonomia padrão, provedor LLM persistido no banco (`cortex_config`, ADR-073) e permissões por site | `{ autonomy, autonomy_mode, playwright_enabled, llm_provider, llm_base_url, llm_model, llm_api_key_masked?, has_api_key, allowed_domains[], blocked_domains[], updated_at }` |
-| `GET` | `/api/cortex/notes/summary` | Listar árvore de notas com contadores (`total`, `recent`, `tags[]` com contagem) | `{ total, notes[], tags: [{ name, count }] }` |
-| `GET` | `/api/cortex/notes/wikilinks` | Autocomplete de `[[wikilinks]]` por prefixo de título ou caminho relativo | `?q=prefix` → `{ suggestions: [{ id, title, path }] }` |
+| `GET` | `/api/cortex/notes/summary` | Listar árvore de notas com contadores (`total`, `total_notes`, `total_tags`, `tags[]` com contagem) | `{ total, total_notes, total_tags, notes[], tags: [{ tag, key, count }] }` |
+| `GET` | `/api/cortex/notes/wikilinks` | Autocomplete de `[[wikilinks]]` por prefixo de título ou caminho relativo | `?q=prefix` → `{ suggestions: [{ path, label }] }` |
 | `GET/POST` | `/api/cortex/notes/tags` | Consultar tags da nota, criar `+ Nova Tag` ou atualizar frontmatter de tags | `{ path, tags[], backlinks[] }` |
 
 ### 2. Segurança e Isolamento no Backend

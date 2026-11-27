@@ -4,12 +4,14 @@
 
 | Layer | Test type | File | Status |
 | :--- | :--- | :--- | :--- |
-| Backend HTTP & CORS | unit/http | `internal/mcp/http_server_test.go` | Pendente |
-| Backend Cortex & Notes Handlers | unit/http | `internal/mcp/cortex_handlers_test.go` | Pendente |
-| Plugin Chrome / Frontend Client | unit | `viewer/src/lib/mcp-client.test.ts` | Concluído |
-| Plugin Chrome / Frontend Store | unit | `viewer/src/store/viewer-store.test.ts` | Concluído |
+| Backend HTTP & CORS | unit/http | `internal/mcp/http_server_test.go` | Concluído |
+| Backend Cortex & Notes Handlers | unit/http | `internal/mcp/cortex_handlers_test.go` | Concluído |
+| Persistence SQLite / Postgres Cortex | unit/integration | `internal/db/cortex_test.go`, `internal/store/cortex_test.go` | Concluído |
+| Plugin Chrome / MV3 Bridge | unit/jsdom | `viewer/src/lib/mv3-bridge.test.ts`, `viewer/src/lib/sanitize.test.ts` | Em progresso |
+| Plugin Chrome / Frontend Client & UI | unit | `viewer/src/lib/mcp-client.test.ts`, `viewer/src/lib/cortex-client.test.ts`, `viewer/src/components/cortex-assistant.test.tsx`, `viewer/src/routes/notes.test.tsx`, `viewer/src/routes/graph.test.tsx` | Concluído |
+| Plugin Chrome / Store | unit | `viewer/src/store/viewer-store.test.ts`, `viewer/src/store/auth-store.test.ts` | Concluído |
 | Plugin Chrome / Frontend Wikilinks | unit | `viewer/src/lib/wikilinks.test.ts` | Concluído |
-| Plugin Chrome / Bundle Dist | build | `viewer/dist/` | Concluído |
+| Plugin Chrome / Bundle Dist & E2E | build/e2e | `viewer/dist/`, `viewer/e2e/app.spec.ts` | Concluído |
 
 ---
 
