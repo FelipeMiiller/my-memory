@@ -1401,3 +1401,108 @@ func TestCortex_Notes_Tags_RealGraphBacklinks(t *testing.T) {
 		t.Errorf("esperava backlinks com notes/source1.md na busca por tag, obteve %+v", tagOnly.Backlinks)
 	}
 }
+
+func TestCortex_Chat_ActiveSkillContext(t *testing.T) {
+	tempDir := t.TempDir()
+	skillDir := filepath.Join(tempDir, "skills", "code-auditor")
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatalf("mkdir skill: %v", err)
+	}
+	skillContent := "---\nname: Code Auditor\ndescription: Audita regressões e cobertura de testes\ndomains: [github.com]\nenabled: true\n---\n\nSempre verifique edge cases e testes unitários antes de aprovar."
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillContent), 0644); err != nil {
+		t.Fatalf("write SKILL.md: %v", err)
+	}
+	t.Chdir(tempDir)
+
+	database, err := db.InitDB(filepath.Join(tempDir, "skill_chat.db"))
+	if err != nil {
+		t.Fatalf("InitDB falhou: %v", err)
+	}
+	defer database.Close()
+
+	var capturedLLMBody string
+	llmMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		capturedLLMBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"Resposta guiada pela skill Code Auditor."}}]}`))
+	}))
+	defer llmMock.Close()
+
+	srv := newTestServer()
+	srv.SetCompilerEngine(compiler.NewSyncEngine(database, nil, nil, nil, "repo_central"), nil, tempDir)
+	srv.SetAdvancedSearchHandler(func(ctx context.Context, params SearchParams) ([]SearchResult, error) {
+		return []SearchResult{{DocumentID: "docs/audit.md", Content: "Checklist de auditoria.", Score: 0.9}}, nil
+	})
+	httpSrv := NewHTTPServer(srv, HTTPServerOptions{
+		Addr:          ":0",
+		CORSEnabled:   true,
+		DefaultRepo:   "repo_central",
+		LLMHTTPClient: llmMock.Client(),
+	})
+	ts := httptest.NewServer(httpSrv.httpServer.Handler)
+	defer ts.Close()
+
+	// 1. Modo determinístico com skill do catálogo (skills/code-auditor/SKILL.md)
+	detResp, err := http.Post(ts.URL+"/api/cortex/chat", "application/json", strings.NewReader(`{"message":"Audite este PR","skill":"code-auditor"}`))
+	if err != nil {
+		t.Fatalf("POST chat deterministic skill falhou: %v", err)
+	}
+	var detPayload struct {
+		Reply string `json:"reply"`
+		Skill string `json:"skill"`
+	}
+	_ = json.NewDecoder(detResp.Body).Decode(&detPayload)
+	detResp.Body.Close()
+	if detPayload.Skill != "Code Auditor" {
+		t.Errorf("esperava skill='Code Auditor', obteve %q", detPayload.Skill)
+	}
+	if !strings.Contains(detPayload.Reply, "Skill ativa: Code Auditor") {
+		t.Errorf("reply determinístico deve informar 'Skill ativa: Code Auditor', obteve: %q", detPayload.Reply)
+	}
+	if !strings.Contains(detPayload.Reply, "Audita regressões e cobertura de testes") {
+		t.Errorf("reply determinístico deve incluir descrição da skill, obteve: %q", detPayload.Reply)
+	}
+
+	// 2. Fallback quando skill não está no catálogo
+	fbResp, err := http.Post(ts.URL+"/api/cortex/chat", "application/json", strings.NewReader(`{"message":"Analise arquitetura","skill":"custom-reviewer"}`))
+	if err != nil {
+		t.Fatalf("POST chat fallback skill falhou: %v", err)
+	}
+	var fbPayload struct {
+		Reply string `json:"reply"`
+		Skill string `json:"skill"`
+	}
+	_ = json.NewDecoder(fbResp.Body).Decode(&fbPayload)
+	fbResp.Body.Close()
+	if fbPayload.Skill != "custom-reviewer" || !strings.Contains(fbPayload.Reply, "Skill ativa: custom-reviewer") {
+		t.Errorf("fallback de skill inesperado: skill=%q reply=%q", fbPayload.Skill, fbPayload.Reply)
+	}
+
+	// 3. Modo LLM externo recebe contexto e instruções da skill no system prompt
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"autonomy":     "confirmation",
+		"llm_provider": "openai",
+		"llm_base_url": llmMock.URL,
+		"llm_model":    "gpt-4o-mini",
+		"llm_api_key":  "sk-skill-test-1234",
+	})
+	putReq, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/cortex/config", bytes.NewReader(cfgJSON))
+	putReq.Header.Set("Content-Type", "application/json")
+	putResp, err := http.DefaultClient.Do(putReq)
+	if err != nil {
+		t.Fatalf("PUT config falhou: %v", err)
+	}
+	putResp.Body.Close()
+
+	llmResp, err := http.Post(ts.URL+"/api/cortex/chat", "application/json", strings.NewReader(`{"message":"Revise as alterações","skill":"code-auditor"}`))
+	if err != nil {
+		t.Fatalf("POST chat LLM skill falhou: %v", err)
+	}
+	llmResp.Body.Close()
+	if !strings.Contains(capturedLLMBody, "Skill ativa: Code Auditor") ||
+		!strings.Contains(capturedLLMBody, "Audita regressões e cobertura de testes") ||
+		!strings.Contains(capturedLLMBody, "Sempre verifique edge cases e testes unitários antes de aprovar.") {
+		t.Errorf("system prompt enviado ao LLM deve conter contexto e instruções da skill ativa, obteve: %s", capturedLLMBody)
+	}
+}
