@@ -24,6 +24,9 @@ export interface CortexMessage {
 export interface CortexSession {
   id: string
   title: string
+  domain?: string
+  url?: string
+  archived?: boolean
   messages?: CortexMessage[]
   created_at: string
   updated_at: string
@@ -54,21 +57,47 @@ export interface CortexMemoryEntry {
   key: string
   content: string
   metadata?: Record<string, unknown>
+  domain?: string
   created_at: string
   updated_at: string
 }
 
 export interface CortexSkill {
+  id: string
   name: string
+  domains: string[]
   description: string
+  enabled: boolean
   path: string
 }
 
 export interface CortexConfig {
   autonomy: AutonomyMode
+  autonomy_mode: AutonomyMode
   playwright_enabled: boolean
   model?: string
+  llm_provider: string
+  llm_base_url: string
+  llm_model: string
+  llm_api_key_masked?: string
+  has_api_key: boolean
+  allowed_domains: string[]
+  blocked_domains: string[]
   updated_at: string
+}
+
+export interface UpdateCortexConfigPayload {
+  autonomy?: AutonomyMode
+  autonomy_mode?: AutonomyMode
+  playwright_enabled?: boolean
+  model?: string
+  llm_provider?: string
+  llm_base_url?: string
+  llm_model?: string
+  llm_api_key?: string
+  clear_api_key?: boolean
+  allowed_domains?: string[]
+  blocked_domains?: string[]
 }
 
 export interface CortexChatRequest {
@@ -76,6 +105,28 @@ export interface CortexChatRequest {
   message: string
   page_context?: unknown
   autonomy?: AutonomyMode
+  autonomy_mode?: AutonomyMode
+  repository?: string
+  skill?: string
+}
+
+export interface CortexChatToolCall {
+  tool: string
+  params?: Record<string, unknown>
+  status: "executing" | "done" | "error" | string
+  result_summary?: string
+}
+
+export interface CortexChatProposal {
+  id?: string
+  repository?: string
+  path: string
+  target_files?: string[]
+  category: string
+  tags: string[]
+  summary: string
+  body: string
+  status?: string
 }
 
 export interface CortexChatResponse {
@@ -83,8 +134,23 @@ export interface CortexChatResponse {
   message_id: string
   reply: string
   autonomy: AutonomyMode
+  autonomy_mode?: AutonomyMode
   sanitized_context?: string
-  tool_calls?: Array<Record<string, unknown>>
+  tool_calls?: CortexChatToolCall[]
+  proposal?: CortexChatProposal
+}
+
+export interface CortexProposal {
+  id: string
+  repository: string
+  target_files: string[]
+  target_path?: string
+  operation: string
+  title?: string
+  heading?: string
+  content: string
+  status: string
+  created_at: string
 }
 
 export interface NoteSummaryItem {
@@ -162,15 +228,33 @@ export function cortexChat(payload: CortexChatRequest): Promise<CortexChatRespon
   })
 }
 
-export async function listCortexSessions(): Promise<CortexSession[]> {
-  const res = await cortexFetch<{ sessions: CortexSession[] }>("/api/cortex/sessions")
+export async function listCortexSessions(includeArchived = true): Promise<CortexSession[]> {
+  const qs = includeArchived ? "" : "?include_archived=false"
+  const res = await cortexFetch<{ sessions: CortexSession[] }>(`/api/cortex/sessions${qs}`)
   return res.sessions ?? []
 }
 
-export function createCortexSession(title?: string): Promise<CortexSession> {
+export function createCortexSession(
+  title?: string,
+  opts?: { domain?: string; url?: string }
+): Promise<CortexSession> {
   return cortexFetch<CortexSession>("/api/cortex/sessions", {
     method: "POST",
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ action: "create", title, ...opts }),
+  })
+}
+
+export function renameCortexSession(id: string, title: string): Promise<CortexSession> {
+  return cortexFetch<CortexSession>("/api/cortex/sessions", {
+    method: "POST",
+    body: JSON.stringify({ action: "rename", id, title }),
+  })
+}
+
+export function archiveCortexSession(id: string, archived = true): Promise<CortexSession> {
+  return cortexFetch<CortexSession>("/api/cortex/sessions", {
+    method: "POST",
+    body: JSON.stringify({ action: "archive", id, archived }),
   })
 }
 
@@ -246,14 +330,36 @@ export function getCortexConfig(): Promise<CortexConfig> {
   return cortexFetch<CortexConfig>("/api/cortex/config")
 }
 
-export function updateCortexConfig(payload: {
-  autonomy?: AutonomyMode
-  playwright_enabled?: boolean
-  model?: string
-}): Promise<CortexConfig> {
+export function updateCortexConfig(
+  payload: UpdateCortexConfigPayload
+): Promise<CortexConfig> {
   return cortexFetch<CortexConfig>("/api/cortex/config", {
     method: "PUT",
     body: JSON.stringify(payload),
+  })
+}
+
+export async function cortexProposals(
+  repository?: string,
+  status?: string
+): Promise<CortexProposal[]> {
+  const params = new URLSearchParams()
+  if (repository) params.set("repository", repository)
+  if (status) params.set("status", status)
+  const qs = params.toString()
+  const res = await cortexFetch<{ proposals: CortexProposal[] }>(
+    `/api/cortex/proposals${qs ? `?${qs}` : ""}`
+  )
+  return res.proposals ?? []
+}
+
+export function updateCortexProposalStatus(
+  id: string,
+  status: string
+): Promise<{ updated: boolean; id: string; status: string }> {
+  return cortexFetch("/api/cortex/proposals", {
+    method: "PATCH",
+    body: JSON.stringify({ id, status }),
   })
 }
 
@@ -312,6 +418,8 @@ export const cortexKeys = {
   sessions: ["cortex", "sessions"] as const,
   tasks: (sessionId?: string) => ["cortex", "tasks", sessionId ?? "all"] as const,
   memory: (layer?: MemoryLayer) => ["cortex", "memory", layer ?? "all"] as const,
+  proposals: (repo?: string, status?: string) =>
+    ["cortex", "proposals", repo ?? "", status ?? ""] as const,
   notesSummary: (repo?: string, folder?: string) =>
     ["cortex", "notes", "summary", repo ?? "", folder ?? ""] as const,
   wikilinks: (query: string, repo?: string) =>
@@ -348,10 +456,10 @@ export function useCortexSkills() {
   })
 }
 
-export function useCortexSessions() {
+export function useCortexSessions(includeArchived = true) {
   return useQuery({
     queryKey: cortexKeys.sessions,
-    queryFn: listCortexSessions,
+    queryFn: () => listCortexSessions(includeArchived),
     staleTime: 15_000,
     retry: 1,
   })
@@ -409,6 +517,15 @@ export function useNoteTags(path: string, tag?: string, repository?: string) {
     queryKey: cortexKeys.noteTags(path, tag, repository),
     queryFn: () => getNoteTagsAndBacklinks(path, tag, repository),
     enabled: path !== "" || Boolean(tag),
+    staleTime: 15_000,
+    retry: 1,
+  })
+}
+
+export function useCortexProposals(repository?: string, status?: string) {
+  return useQuery({
+    queryKey: cortexKeys.proposals(repository, status),
+    queryFn: () => cortexProposals(repository, status),
     staleTime: 15_000,
     retry: 1,
   })
