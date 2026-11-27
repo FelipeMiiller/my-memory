@@ -3,102 +3,41 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/FelipeMiiller/my-memory/internal/store"
 )
 
-// Constantes de autonomia, tarefas e camadas de memória do Cortex (ADR-073).
+// Constantes reexportadas de internal/store para manter fonte única de verdade.
 const (
-	CortexAutonomyAssisted     = "assisted"
-	CortexAutonomyConfirmation = "confirmation"
-	CortexAutonomyAutonomous   = "autonomous"
+	CortexAutonomyAssisted     = store.CortexAutonomyAssisted
+	CortexAutonomyConfirmation = store.CortexAutonomyConfirmation
+	CortexAutonomyAutonomous   = store.CortexAutonomyAutonomous
 
-	CortexTaskPlanning  = "planning"
-	CortexTaskRunning   = "running"
-	CortexTaskPaused    = "paused"
-	CortexTaskCompleted = "completed"
-	CortexTaskCancelled = "cancelled"
+	CortexTaskPlanning  = store.CortexTaskPlanning
+	CortexTaskRunning   = store.CortexTaskRunning
+	CortexTaskPaused    = store.CortexTaskPaused
+	CortexTaskCompleted = store.CortexTaskCompleted
+	CortexTaskCancelled = store.CortexTaskCancelled
 
-	CortexMemoryUser        = "user"
-	CortexMemoryTask        = "task"
-	CortexMemoryContext     = "context"
-	CortexMemoryOperational = "operational"
+	CortexMemoryUser        = store.CortexMemoryUser
+	CortexMemoryTask        = store.CortexMemoryTask
+	CortexMemoryContext     = store.CortexMemoryContext
+	CortexMemoryOperational = store.CortexMemoryOperational
 )
 
-// CortexConfigRecord representa a configuração persistida do Cortex e provedor LLM (ADR-073).
-// LLMAPIKey possui tag json:"-" para impedir serialização acidental do segredo em respostas HTTP.
-type CortexConfigRecord struct {
-	ID                string   `json:"id"`
-	Autonomy          string   `json:"autonomy"`
-	PlaywrightEnabled bool     `json:"playwright_enabled"`
-	LLMProvider       string   `json:"llm_provider"`
-	LLMBaseURL        string   `json:"llm_base_url"`
-	LLMModel          string   `json:"llm_model"`
-	LLMAPIKey         string   `json:"-"`
-	ClearAPIKey       bool     `json:"-"`
-	AllowedDomains    []string `json:"allowed_domains"`
-	BlockedDomains    []string `json:"blocked_domains"`
-	UpdatedAt         string   `json:"updated_at"`
-}
-
-// CortexMessageRecord representa uma mensagem persistida em uma sessão do Cortex.
-type CortexMessageRecord struct {
-	ID               string `json:"id"`
-	Role             string `json:"role"`
-	Content          string `json:"content"`
-	SanitizedContext string `json:"sanitized_context,omitempty"`
-	CreatedAt        string `json:"created_at"`
-}
-
-// CortexSessionRecord representa uma sessão de conversa persistida do Cortex.
-type CortexSessionRecord struct {
-	ID        string                `json:"id"`
-	Title     string                `json:"title"`
-	Domain    string                `json:"domain"`
-	URL       string                `json:"url"`
-	Archived  bool                  `json:"archived"`
-	Messages  []CortexMessageRecord `json:"messages,omitempty"`
-	CreatedAt string                `json:"created_at"`
-	UpdatedAt string                `json:"updated_at"`
-}
-
-// CortexTaskStepRecord representa uma etapa de uma tarefa multi-etapas do Cortex.
-type CortexTaskStepRecord struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
-	ToolName string `json:"tool_name,omitempty"`
-	Result   string `json:"result,omitempty"`
-}
-
-// CortexTaskRecord representa uma tarefa multi-etapas persistida do Cortex.
-type CortexTaskRecord struct {
-	ID          string                 `json:"id"`
-	SessionID   string                 `json:"session_id,omitempty"`
-	Title       string                 `json:"title"`
-	Status      string                 `json:"status"`
-	Steps       []CortexTaskStepRecord `json:"steps"`
-	CurrentStep int                    `json:"current_step"`
-	CreatedAt   string                 `json:"created_at"`
-	UpdatedAt   string                 `json:"updated_at"`
-}
-
-// CortexMemoryRecord representa uma entrada nas 4 camadas de memória persistida do Cortex.
-type CortexMemoryRecord struct {
-	ID        string         `json:"id"`
-	Layer     string         `json:"layer"`
-	Key       string         `json:"key"`
-	Content   string         `json:"content"`
-	Metadata  map[string]any `json:"metadata,omitempty"`
-	Domain    string         `json:"domain,omitempty"`
-	CreatedAt string         `json:"created_at"`
-	UpdatedAt string         `json:"updated_at"`
-}
+// Aliases dos tipos canônicos em internal/store (sem duplicação de structs).
+type (
+	CortexConfigRecord   = store.CortexConfigRecord
+	CortexMessageRecord  = store.CortexMessageRecord
+	CortexSessionRecord  = store.CortexSessionRecord
+	CortexTaskStepRecord = store.CortexTaskStepRecord
+	CortexTaskRecord     = store.CortexTaskRecord
+	CortexMemoryRecord   = store.CortexMemoryRecord
+)
 
 const cortexTablesDDL = `
 CREATE TABLE IF NOT EXISTS cortex_config (
@@ -151,41 +90,14 @@ CREATE TABLE IF NOT EXISTS cortex_memory (
 CREATE INDEX IF NOT EXISTS idx_cortex_memory_layer ON cortex_memory(layer, created_at);
 `
 
-// MaskSecret mascara uma chave de API sem expor o segredo em texto claro.
+// MaskSecret mascara uma chave de API delegando para store.MaskSecret.
 func MaskSecret(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	if strings.HasPrefix(trimmed, "sk-") && len(trimmed) >= 10 {
-		return "sk-..." + trimmed[len(trimmed)-4:]
-	}
-	return "••••"
+	return store.MaskSecret(raw)
 }
 
-// IsMaskedSecret identifica valores vazios ou sentinelas mascaradas para preservar chaves existentes.
+// IsMaskedSecret identifica valores vazios ou sentinelas mascaradas delegando para store.IsMaskedSecret.
 func IsMaskedSecret(candidate, existing string) bool {
-	trimmed := strings.TrimSpace(candidate)
-	if trimmed == "" {
-		return true
-	}
-	if trimmed == "••••" || strings.Contains(trimmed, "••") {
-		return true
-	}
-	if strings.HasPrefix(trimmed, "sk-...") {
-		return true
-	}
-	if existing != "" && trimmed == MaskSecret(existing) {
-		return true
-	}
-	allStars := true
-	for _, r := range trimmed {
-		if r != '*' {
-			allStars = false
-			break
-		}
-	}
-	return allStars
+	return store.IsMaskedSecret(candidate, existing)
 }
 
 // EnsureCortexTables garante a existência das 4 tabelas cortex_* e migrações retrocompatíveis no SQLite.
@@ -228,72 +140,6 @@ func EnsureCortexTables(ctx context.Context, database *sql.DB) error {
 	return nil
 }
 
-func newCortexRecordID(prefix string) string {
-	return prefix + "_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-}
-
-func isValidCortexAutonomy(mode string) bool {
-	switch mode {
-	case CortexAutonomyAssisted, CortexAutonomyConfirmation, CortexAutonomyAutonomous:
-		return true
-	}
-	return false
-}
-
-func isValidCortexTaskStatus(status string) bool {
-	switch status {
-	case CortexTaskPlanning, CortexTaskRunning, CortexTaskPaused, CortexTaskCompleted, CortexTaskCancelled:
-		return true
-	}
-	return false
-}
-
-func isValidCortexMemoryLayer(layer string) bool {
-	switch layer {
-	case CortexMemoryUser, CortexMemoryTask, CortexMemoryContext, CortexMemoryOperational:
-		return true
-	}
-	return false
-}
-
-func normalizeStringList(items []string) []string {
-	if len(items) == 0 {
-		return []string{}
-	}
-	seen := make(map[string]bool, len(items))
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		clean := strings.TrimSpace(item)
-		if clean == "" || seen[clean] {
-			continue
-		}
-		seen[clean] = true
-		out = append(out, clean)
-	}
-	return out
-}
-
-func decodeStringSlice(raw string) []string {
-	if strings.TrimSpace(raw) == "" {
-		return []string{}
-	}
-	var out []string
-	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
-		return []string{}
-	}
-	return out
-}
-
-func defaultCortexConfig() CortexConfigRecord {
-	return CortexConfigRecord{
-		ID:             "default",
-		Autonomy:       CortexAutonomyConfirmation,
-		AllowedDomains: []string{},
-		BlockedDomains: []string{},
-		UpdatedAt:      time.Now().UTC().Format(time.RFC3339),
-	}
-}
-
 // GetCortexConfig carrega a configuração persistida do Cortex no SQLite (ou retorna padrão seguro).
 func GetCortexConfig(ctx context.Context, database *sql.DB) (CortexConfigRecord, error) {
 	if database == nil {
@@ -320,18 +166,18 @@ func GetCortexConfig(ctx context.Context, database *sql.DB) (CortexConfigRecord,
 		&rec.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return defaultCortexConfig(), nil
+		return store.DefaultCortexConfig(), nil
 	}
 	if err != nil {
 		return CortexConfigRecord{}, fmt.Errorf("erro ao carregar cortex_config no sqlite: %w", err)
 	}
 
 	rec.PlaywrightEnabled = pwEnabled != 0
-	if !isValidCortexAutonomy(rec.Autonomy) {
+	if !store.IsValidCortexAutonomy(rec.Autonomy) {
 		rec.Autonomy = CortexAutonomyConfirmation
 	}
-	rec.AllowedDomains = decodeStringSlice(allowedJSON)
-	rec.BlockedDomains = decodeStringSlice(blockedJSON)
+	rec.AllowedDomains = store.DecodeCortexStringSlice(allowedJSON)
+	rec.BlockedDomains = store.DecodeCortexStringSlice(blockedJSON)
 	return rec, nil
 }
 
@@ -346,54 +192,9 @@ func SaveCortexConfig(ctx context.Context, database *sql.DB, rec CortexConfigRec
 		return CortexConfigRecord{}, err
 	}
 
-	id := strings.TrimSpace(rec.ID)
-	if id == "" {
-		id = "default"
-	}
-	autonomy := strings.TrimSpace(rec.Autonomy)
-	if autonomy == "" {
-		autonomy = existing.Autonomy
-		if autonomy == "" {
-			autonomy = CortexAutonomyConfirmation
-		}
-	}
-	if !isValidCortexAutonomy(autonomy) {
-		return CortexConfigRecord{}, fmt.Errorf("modo de autonomia inválido: %q", autonomy)
-	}
-
-	apiKey := existing.LLMAPIKey
-	if rec.ClearAPIKey {
-		apiKey = ""
-	} else if !IsMaskedSecret(rec.LLMAPIKey, existing.LLMAPIKey) {
-		apiKey = strings.TrimSpace(rec.LLMAPIKey)
-	}
-
-	allowed := normalizeStringList(rec.AllowedDomains)
-	blocked := normalizeStringList(rec.BlockedDomains)
-	allowedJSON, _ := json.Marshal(allowed)
-	blockedJSON, _ := json.Marshal(blocked)
-
-	updatedAt := strings.TrimSpace(rec.UpdatedAt)
-	if updatedAt == "" {
-		updatedAt = time.Now().UTC().Format(time.RFC3339)
-	}
-
-	pwInt := 0
-	if rec.PlaywrightEnabled {
-		pwInt = 1
-	}
-
-	saved := CortexConfigRecord{
-		ID:                id,
-		Autonomy:          autonomy,
-		PlaywrightEnabled: rec.PlaywrightEnabled,
-		LLMProvider:       strings.TrimSpace(rec.LLMProvider),
-		LLMBaseURL:        strings.TrimSpace(rec.LLMBaseURL),
-		LLMModel:          strings.TrimSpace(rec.LLMModel),
-		LLMAPIKey:         apiKey,
-		AllowedDomains:    allowed,
-		BlockedDomains:    blocked,
-		UpdatedAt:         updatedAt,
+	saved, allowedJSON, blockedJSON, err := store.PrepareCortexConfig(rec, existing)
+	if err != nil {
+		return CortexConfigRecord{}, err
 	}
 
 	_, err = database.ExecContext(ctx, `
@@ -409,7 +210,7 @@ func SaveCortexConfig(ctx context.Context, database *sql.DB, rec CortexConfigRec
 			allowed_domains = excluded.allowed_domains,
 			blocked_domains = excluded.blocked_domains,
 			updated_at = excluded.updated_at
-	`, saved.ID, saved.Autonomy, pwInt, saved.LLMProvider, saved.LLMBaseURL, saved.LLMModel, saved.LLMAPIKey, string(allowedJSON), string(blockedJSON), saved.UpdatedAt)
+	`, saved.ID, saved.Autonomy, boolToInt(saved.PlaywrightEnabled), saved.LLMProvider, saved.LLMBaseURL, saved.LLMModel, saved.LLMAPIKey, allowedJSON, blockedJSON, saved.UpdatedAt)
 	if err != nil {
 		return CortexConfigRecord{}, fmt.Errorf("erro ao salvar cortex_config no sqlite: %w", err)
 	}
@@ -422,53 +223,14 @@ func SaveCortexSession(ctx context.Context, database *sql.DB, rec CortexSessionR
 		return CortexSessionRecord{}, fmt.Errorf("banco SQLite nulo")
 	}
 
-	id := strings.TrimSpace(rec.ID)
-	if id == "" {
-		id = newCortexRecordID("sess")
-	}
-	title := strings.TrimSpace(rec.Title)
-	if title == "" {
-		title = "Nova Sessão"
+	var prevCreated string
+	if cleanID := strings.TrimSpace(rec.ID); cleanID != "" && strings.TrimSpace(rec.CreatedAt) == "" {
+		_ = database.QueryRowContext(ctx, `SELECT created_at FROM cortex_sessions WHERE id = ?`, cleanID).Scan(&prevCreated)
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339)
-	createdAt := strings.TrimSpace(rec.CreatedAt)
-	if createdAt == "" {
-		var prevCreated string
-		if err := database.QueryRowContext(ctx, `SELECT created_at FROM cortex_sessions WHERE id = ?`, id).Scan(&prevCreated); err == nil && prevCreated != "" {
-			createdAt = prevCreated
-		} else {
-			createdAt = now
-		}
-	}
-	updatedAt := strings.TrimSpace(rec.UpdatedAt)
-	if updatedAt == "" {
-		updatedAt = now
-	}
-
-	msgs := rec.Messages
-	if msgs == nil {
-		msgs = []CortexMessageRecord{}
-	}
-	msgsJSON, err := json.Marshal(msgs)
+	saved, msgsJSON, err := store.PrepareCortexSession(rec, prevCreated)
 	if err != nil {
-		return CortexSessionRecord{}, fmt.Errorf("erro ao serializar mensagens da sessão: %w", err)
-	}
-
-	archivedInt := 0
-	if rec.Archived {
-		archivedInt = 1
-	}
-
-	saved := CortexSessionRecord{
-		ID:        id,
-		Title:     title,
-		Domain:    strings.TrimSpace(rec.Domain),
-		URL:       strings.TrimSpace(rec.URL),
-		Archived:  rec.Archived,
-		Messages:  msgs,
-		CreatedAt: createdAt,
-		UpdatedAt: updatedAt,
+		return CortexSessionRecord{}, err
 	}
 
 	_, err = database.ExecContext(ctx, `
@@ -481,7 +243,7 @@ func SaveCortexSession(ctx context.Context, database *sql.DB, rec CortexSessionR
 			archived = excluded.archived,
 			messages_json = excluded.messages_json,
 			updated_at = excluded.updated_at
-	`, saved.ID, saved.Title, saved.Domain, saved.URL, archivedInt, string(msgsJSON), saved.CreatedAt, saved.UpdatedAt)
+	`, saved.ID, saved.Title, saved.Domain, saved.URL, boolToInt(saved.Archived), msgsJSON, saved.CreatedAt, saved.UpdatedAt)
 	if err != nil {
 		return CortexSessionRecord{}, fmt.Errorf("erro ao salvar cortex_sessions no sqlite: %w", err)
 	}
@@ -514,9 +276,7 @@ func GetCortexSession(ctx context.Context, database *sql.DB, id string) (CortexS
 	}
 
 	rec.Archived = archivedInt != 0
-	if err := json.Unmarshal([]byte(msgsJSON), &rec.Messages); err != nil || rec.Messages == nil {
-		rec.Messages = []CortexMessageRecord{}
-	}
+	rec.Messages = store.DecodeCortexMessages(msgsJSON)
 	return rec, nil
 }
 
@@ -546,9 +306,7 @@ func ListCortexSessions(ctx context.Context, database *sql.DB, includeArchived b
 			return nil, fmt.Errorf("erro ao escanear sessão no sqlite: %w", err)
 		}
 		rec.Archived = archivedInt != 0
-		if err := json.Unmarshal([]byte(msgsJSON), &rec.Messages); err != nil || rec.Messages == nil {
-			rec.Messages = []CortexMessageRecord{}
-		}
+		rec.Messages = store.DecodeCortexMessages(msgsJSON)
 		out = append(out, rec)
 	}
 	if err := rows.Err(); err != nil {
@@ -638,61 +396,14 @@ func SaveCortexTask(ctx context.Context, database *sql.DB, rec CortexTaskRecord)
 		return CortexTaskRecord{}, fmt.Errorf("banco SQLite nulo")
 	}
 
-	title := strings.TrimSpace(rec.Title)
-	if title == "" {
-		return CortexTaskRecord{}, fmt.Errorf("title da tarefa obrigatório")
-	}
-	status := strings.TrimSpace(rec.Status)
-	if status == "" {
-		status = CortexTaskPlanning
-	}
-	if !isValidCortexTaskStatus(status) {
-		return CortexTaskRecord{}, fmt.Errorf("status de tarefa inválido: %q", status)
+	var prevCreated string
+	if cleanID := strings.TrimSpace(rec.ID); cleanID != "" && strings.TrimSpace(rec.CreatedAt) == "" {
+		_ = database.QueryRowContext(ctx, `SELECT created_at FROM cortex_tasks WHERE id = ?`, cleanID).Scan(&prevCreated)
 	}
 
-	id := strings.TrimSpace(rec.ID)
-	if id == "" {
-		id = newCortexRecordID("task")
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	createdAt := strings.TrimSpace(rec.CreatedAt)
-	if createdAt == "" {
-		var prevCreated string
-		if err := database.QueryRowContext(ctx, `SELECT created_at FROM cortex_tasks WHERE id = ?`, id).Scan(&prevCreated); err == nil && prevCreated != "" {
-			createdAt = prevCreated
-		} else {
-			createdAt = now
-		}
-	}
-	updatedAt := strings.TrimSpace(rec.UpdatedAt)
-	if updatedAt == "" {
-		updatedAt = now
-	}
-
-	steps := make([]CortexTaskStepRecord, len(rec.Steps))
-	for i, st := range rec.Steps {
-		if strings.TrimSpace(st.ID) == "" {
-			st.ID = newCortexRecordID("step")
-		}
-		if strings.TrimSpace(st.Status) == "" {
-			st.Status = "pending"
-		}
-		steps[i] = st
-	}
-	stepsJSON, err := json.Marshal(steps)
+	saved, stepsJSON, err := store.PrepareCortexTask(rec, prevCreated)
 	if err != nil {
-		return CortexTaskRecord{}, fmt.Errorf("erro ao serializar etapas da tarefa: %w", err)
-	}
-
-	saved := CortexTaskRecord{
-		ID:          id,
-		SessionID:   strings.TrimSpace(rec.SessionID),
-		Title:       title,
-		Status:      status,
-		Steps:       steps,
-		CurrentStep: rec.CurrentStep,
-		CreatedAt:   createdAt,
-		UpdatedAt:   updatedAt,
+		return CortexTaskRecord{}, err
 	}
 
 	_, err = database.ExecContext(ctx, `
@@ -705,7 +416,7 @@ func SaveCortexTask(ctx context.Context, database *sql.DB, rec CortexTaskRecord)
 			steps_json = excluded.steps_json,
 			current_step = excluded.current_step,
 			updated_at = excluded.updated_at
-	`, saved.ID, saved.SessionID, saved.Title, saved.Status, string(stepsJSON), saved.CurrentStep, saved.CreatedAt, saved.UpdatedAt)
+	`, saved.ID, saved.SessionID, saved.Title, saved.Status, stepsJSON, saved.CurrentStep, saved.CreatedAt, saved.UpdatedAt)
 	if err != nil {
 		return CortexTaskRecord{}, fmt.Errorf("erro ao salvar cortex_tasks no sqlite: %w", err)
 	}
@@ -736,9 +447,7 @@ func GetCortexTask(ctx context.Context, database *sql.DB, id string) (CortexTask
 		return CortexTaskRecord{}, fmt.Errorf("erro ao ler tarefa no sqlite: %w", err)
 	}
 
-	if err := json.Unmarshal([]byte(stepsJSON), &rec.Steps); err != nil || rec.Steps == nil {
-		rec.Steps = []CortexTaskStepRecord{}
-	}
+	rec.Steps = store.DecodeCortexTaskSteps(stepsJSON)
 	return rec, nil
 }
 
@@ -767,9 +476,7 @@ func ListCortexTasks(ctx context.Context, database *sql.DB, sessionID string) ([
 		if err := rows.Scan(&rec.ID, &rec.SessionID, &rec.Title, &rec.Status, &stepsJSON, &rec.CurrentStep, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("erro ao escanear tarefa no sqlite: %w", err)
 		}
-		if err := json.Unmarshal([]byte(stepsJSON), &rec.Steps); err != nil || rec.Steps == nil {
-			rec.Steps = []CortexTaskStepRecord{}
-		}
+		rec.Steps = store.DecodeCortexTaskSteps(stepsJSON)
 		out = append(out, rec)
 	}
 	if err := rows.Err(); err != nil {
@@ -802,52 +509,15 @@ func SaveCortexMemory(ctx context.Context, database *sql.DB, rec CortexMemoryRec
 	if database == nil {
 		return CortexMemoryRecord{}, fmt.Errorf("banco SQLite nulo")
 	}
-	layer := strings.TrimSpace(rec.Layer)
-	if !isValidCortexMemoryLayer(layer) {
-		return CortexMemoryRecord{}, fmt.Errorf("camada de memória inválida: %q", layer)
-	}
-	key := strings.TrimSpace(rec.Key)
-	if strings.TrimSpace(rec.Content) == "" && key == "" {
-		return CortexMemoryRecord{}, fmt.Errorf("campos 'key' ou 'content' são obrigatórios")
+
+	var prevCreated string
+	if cleanID := strings.TrimSpace(rec.ID); cleanID != "" && strings.TrimSpace(rec.CreatedAt) == "" {
+		_ = database.QueryRowContext(ctx, `SELECT created_at FROM cortex_memory WHERE id = ?`, cleanID).Scan(&prevCreated)
 	}
 
-	id := strings.TrimSpace(rec.ID)
-	if id == "" {
-		id = newCortexRecordID("mem")
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	createdAt := strings.TrimSpace(rec.CreatedAt)
-	if createdAt == "" {
-		var prevCreated string
-		if err := database.QueryRowContext(ctx, `SELECT created_at FROM cortex_memory WHERE id = ?`, id).Scan(&prevCreated); err == nil && prevCreated != "" {
-			createdAt = prevCreated
-		} else {
-			createdAt = now
-		}
-	}
-	updatedAt := strings.TrimSpace(rec.UpdatedAt)
-	if updatedAt == "" {
-		updatedAt = now
-	}
-
-	meta := rec.Metadata
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	metaJSON, err := json.Marshal(meta)
+	saved, metaJSON, err := store.PrepareCortexMemory(rec, prevCreated)
 	if err != nil {
-		return CortexMemoryRecord{}, fmt.Errorf("erro ao serializar metadata de memória: %w", err)
-	}
-
-	saved := CortexMemoryRecord{
-		ID:        id,
-		Layer:     layer,
-		Key:       key,
-		Content:   rec.Content,
-		Metadata:  rec.Metadata,
-		Domain:    strings.TrimSpace(rec.Domain),
-		CreatedAt: createdAt,
-		UpdatedAt: updatedAt,
+		return CortexMemoryRecord{}, err
 	}
 
 	_, err = database.ExecContext(ctx, `
@@ -860,7 +530,7 @@ func SaveCortexMemory(ctx context.Context, database *sql.DB, rec CortexMemoryRec
 			metadata_json = excluded.metadata_json,
 			domain = excluded.domain,
 			updated_at = excluded.updated_at
-	`, saved.ID, saved.Layer, saved.Key, saved.Content, string(metaJSON), saved.Domain, saved.CreatedAt, saved.UpdatedAt)
+	`, saved.ID, saved.Layer, saved.Key, saved.Content, metaJSON, saved.Domain, saved.CreatedAt, saved.UpdatedAt)
 	if err != nil {
 		return CortexMemoryRecord{}, fmt.Errorf("erro ao salvar cortex_memory no sqlite: %w", err)
 	}
@@ -891,12 +561,7 @@ func GetCortexMemory(ctx context.Context, database *sql.DB, id string) (CortexMe
 		return CortexMemoryRecord{}, fmt.Errorf("erro ao ler cortex_memory no sqlite: %w", err)
 	}
 
-	if strings.TrimSpace(metaJSON) != "" && strings.TrimSpace(metaJSON) != "{}" {
-		var meta map[string]any
-		if err := json.Unmarshal([]byte(metaJSON), &meta); err == nil && len(meta) > 0 {
-			rec.Metadata = meta
-		}
-	}
+	rec.Metadata = store.DecodeCortexMemoryMeta(metaJSON)
 	return rec, nil
 }
 
@@ -906,7 +571,7 @@ func ListCortexMemory(ctx context.Context, database *sql.DB, layer, domain strin
 		return nil, fmt.Errorf("banco SQLite nulo")
 	}
 	cleanLayer := strings.TrimSpace(layer)
-	if cleanLayer != "" && !isValidCortexMemoryLayer(cleanLayer) {
+	if cleanLayer != "" && !store.IsValidCortexMemoryLayer(cleanLayer) {
 		return nil, fmt.Errorf("camada de memória inválida: %q", cleanLayer)
 	}
 	cleanDomain := strings.TrimSpace(domain)
@@ -930,12 +595,7 @@ func ListCortexMemory(ctx context.Context, database *sql.DB, layer, domain strin
 		if err := rows.Scan(&rec.ID, &rec.Layer, &rec.Key, &rec.Content, &metaJSON, &rec.Domain, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("erro ao escanear cortex_memory no sqlite: %w", err)
 		}
-		if strings.TrimSpace(metaJSON) != "" && strings.TrimSpace(metaJSON) != "{}" {
-			var meta map[string]any
-			if err := json.Unmarshal([]byte(metaJSON), &meta); err == nil && len(meta) > 0 {
-				rec.Metadata = meta
-			}
-		}
+		rec.Metadata = store.DecodeCortexMemoryMeta(metaJSON)
 		out = append(out, rec)
 	}
 	if err := rows.Err(); err != nil {

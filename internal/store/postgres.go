@@ -195,6 +195,69 @@ ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS target_files TEXT NOT NULL D
 ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS heading TEXT NOT NULL DEFAULT '';
 ALTER TABLE note_proposals ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending_review';
 CREATE INDEX IF NOT EXISTS idx_note_proposals_repo_created ON note_proposals(repository, created_at);
+
+-- Estado e configuração do assistente Cortex (ADR-073)
+CREATE TABLE IF NOT EXISTS cortex_config (
+    id TEXT PRIMARY KEY DEFAULT 'default',
+    autonomy TEXT NOT NULL DEFAULT 'confirmation',
+    playwright_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_provider TEXT NOT NULL DEFAULT '',
+    llm_base_url TEXT NOT NULL DEFAULT '',
+    llm_model TEXT NOT NULL DEFAULT '',
+    llm_api_key TEXT NOT NULL DEFAULT '',
+    allowed_domains TEXT NOT NULL DEFAULT '[]',
+    blocked_domains TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS autonomy TEXT NOT NULL DEFAULT 'confirmation';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS playwright_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS llm_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS llm_base_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS llm_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS llm_api_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS allowed_domains TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS blocked_domains TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE cortex_config ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS cortex_sessions (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    domain TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    messages_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+ALTER TABLE cortex_sessions ADD COLUMN IF NOT EXISTS domain TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_sessions ADD COLUMN IF NOT EXISTS url TEXT NOT NULL DEFAULT '';
+ALTER TABLE cortex_sessions ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE cortex_sessions ADD COLUMN IF NOT EXISTS messages_json TEXT NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS idx_cortex_sessions_updated ON cortex_sessions(updated_at);
+
+CREATE TABLE IF NOT EXISTS cortex_tasks (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    current_step INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cortex_tasks_session ON cortex_tasks(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS cortex_memory (
+    id TEXT PRIMARY KEY,
+    layer TEXT NOT NULL,
+    key TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    domain TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cortex_memory_layer ON cortex_memory(layer, created_at);
 `
 
 var _ Store = (*PostgresStore)(nil)
