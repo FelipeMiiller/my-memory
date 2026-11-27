@@ -30,6 +30,7 @@ import {
 } from "@/lib/cortex-client"
 import { useWriteNote } from "@/lib/queries"
 import { sanitizeCapturedHtml } from "@/lib/sanitize"
+import { useViewerStore } from "@/store/viewer-store"
 
 export interface CortexAssistantProps {
   mode?: "sidepanel" | "full"
@@ -286,6 +287,7 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
   const taskActionMutation = useCortexTaskAction()
   const cortexSkills = useCortexSkills()
 
+  const activeRepoId = useViewerStore((s) => s.activeRepoId)
   const activeAutonomy: AutonomyMode = cortexConfig.data?.autonomy ?? localAutonomy
   const activeTasks = React.useMemo(
     () =>
@@ -565,6 +567,7 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
     try {
       const chatRes = await cortexChat({
         session_id: sessionId || undefined,
+        repository: activeRepoId,
         message: text,
         page_context: attachedContext
           ? {
