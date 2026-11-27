@@ -3,7 +3,7 @@
 - **Spec ID**: `mcp-markdown-immutability-and-cerebro`
 - **Created**: 2026-11-25
 - **Owner**: Felipe Miiller
-- **Source**: ADR-069, Regras 10 e 11 de `AGENTS.md`, inspirações em `akitaonrails/FrankMD` e `denolehs/obsidian-git`
+- **Source**: ADR-069, ADR-073, Regras 10 e 11 de `AGENTS.md`, inspiração em `denolehs/obsidian-git` (e referência de interface Web Editor em `docs/REFERENCES.md`)
 - **Related**: ADR-069 · ADR-005 · ADR-016 · ADR-040 · ADR-059 · ADR-060 · ADR-068 · `docs/REFERENCES.md`
 
 ---
@@ -18,8 +18,8 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 2. **Fragilidade de Caminhos Locais Absolutos (Regra 11)**:
    Registrar caminhos absolutos do sistema operacional (como `D:\repository\my-memory\...` ou `C:\Users\Felipe\...`) nas notas, banco de dados e metadados quebra completamente a portabilidade. Quando o repositório ou o banco é migrado para outra máquina, para um servidor Linux ou para um ambiente de CI/CD, os caminhos tornam-se inválidos, quebrando links do grafo e consultas. O MCP deve receber apenas o caminho base da raiz do Cérebro (`cerebro_path`), e todo o restante deve ser resolvido relativamente.
 
-3. **Desacoplamento do Cérebro (Obsidian Vault) e Autoria FrankMD-Style**:
-   O cofre central de conhecimento ("Cérebro") requer autonomia em relação ao código da aplicação, com sincronização em nuvem via repositório privado no GitHub (estilo Obsidian Git). Simultaneamente, a visualização no frontend carece de um ambiente de escrita ergonômico *filesystem-first* (inspirado no FrankMD do Akita on Rails), com visualização lado a lado (*split view*), atalhos de Markdown, controle de frontmatter e um diálogo de configurações protegido por autenticação (PIN/senha mestre) para proteger credenciais de API e GitHub PAT.
+3. **Desacoplamento do Cérebro (Obsidian Vault) e Autoria Markdown Filesystem-First**:
+   O Cérebro Central de conhecimento requer autonomia em relação ao código da aplicação, com sincronização em nuvem via repositório privado no GitHub (estilo Obsidian Git). Simultaneamente, a visualização no frontend oferece um ambiente de escrita ergonômico *filesystem-first* (Editor Markdown), com visualização lado a lado (*split view*), atalhos de Markdown, controle de frontmatter e um diálogo de configurações protegido por autenticação (PIN/senha mestre) para proteger credenciais de API e GitHub PAT.
 
 ---
 
@@ -29,7 +29,7 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 - [ ] **G-02 (Caminhos Relativos)**: Todos os caminhos de arquivos (`path`) no banco de dados, wikilinks, metadados e consultas são estritamente relativos à raiz do repositório ou do vault.
 - [ ] **G-03 (Configuração Dinâmica do MCP)**: O MCP é configurado exclusivamente com a raiz do Cérebro (`cerebro_path`), completando os caminhos relativos em tempo de execução via `filepath.Join(cerebroPath, relPath)`.
 - [ ] **G-04 (Nomenclatura Unificada)**: O termo "Cofre Central" é substituído formalmente por "Cérebro" (*Brain* / *Obsidian Vault*) no Go, na CLI, no MCP e na interface React.
-- [ ] **G-05 (Editor FrankMD na Viewer)**: A rota `/notes` da viewer oferece editor com alternância entre Leitura, Split View (Live Preview sincronizado com `@tanstack/markdown` e wikilinks) e Editor puro, com atalhos de formatação e suporte à criação de novas notas.
+- [ ] **G-05 (Editor Markdown na Viewer)**: A rota `/notes` da viewer oferece editor Markdown com alternância entre Leitura, Split View (Live Preview sincronizado com `@tanstack/markdown` e wikilinks) e Editor puro, com atalhos de formatação e suporte à criação de novas notas.
 - [ ] **G-06 (Autenticação para Configurações)**: O diálogo de configurações sensíveis (GitHub PAT, repositório remoto, permissões MCP) na viewer é protegido por autenticação mestre via PIN.
 - [ ] **G-07 (Integração Obsidian Git)**: Modelagem e configurações preparadas para sincronização com repositório privado no GitHub via Fine-Grained PAT (`Contents: Read and write`).
 
@@ -42,7 +42,7 @@ Durante o uso do My-Memory como *Repository Brain* integrado a agentes de IA via
 | Deletar ADRs e specs anteriores | Usuário determinou explicitamente postergar a deleção ("depois a deleção para depois"). |
 | Cliente Git nativo reescrito em Go | A sincronização Git remota aproveita a infraestrutura do Git local e convenção Obsidian Git / Git CLI. |
 | Alterar banco de dados principal | SQLite e PostgreSQL (pgvector) continuam como engines vigentes conforme ADR-001 e ADR-040. |
-| Editor WYSIWYG complexo (Rich Text) | A filosofia FrankMD e Obsidian é *filesystem-first* baseada em Markdown puro (`.md`), não conteúdo HTML opaco. |
+| Editor WYSIWYG complexo (Rich Text) | A filosofia Markdown filesystem-first e Obsidian é baseada em texto puro (`.md`), não conteúdo HTML opaco. |
 
 ---
 
@@ -84,9 +84,9 @@ Open questions: none.
 
 ---
 
-### P3: Editor de Notas FrankMD-Style com Split View no Frontend
+### P3: Editor de Notas Markdown com Split View no Frontend
 
-**User Story**: Como usuário da viewer do My-Memory, quero um ambiente de edição completo na rota `/notes` inspirado no FrankMD, com visualização lado a lado (split view), atalhos de Markdown e visualização ao vivo com wikilinks, para que eu possa consultar, redigir e atualizar notas com máxima ergonomia.
+**User Story**: Como usuário da viewer do My-Memory, quero um ambiente de edição Markdown completo na rota `/notes`, com visualização lado a lado (split view), atalhos de Markdown e visualização ao vivo com wikilinks, para que eu possa consultar, redigir e atualizar notas com máxima ergonomia.
 
 **Acceptance Criteria**:
 1. **WHEN** navigating to `/notes`, **THE SYSTEM SHALL** provide a view mode toggle between "Leitura" (read-only rendered view), "Split" (side-by-side editor and live preview), and "Editor" (full-width source editor).

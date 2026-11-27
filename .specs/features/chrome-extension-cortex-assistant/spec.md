@@ -66,7 +66,7 @@ Todas as rotas abaixo devem ser registradas em `isProtocolPath(urlPath)` no `htt
 | `GET` | `/api/cortex/memory` | Consultar as 4 camadas de memória (Usuário, Tarefas, Contexto, Operacional) | `?layer=user\|task\|context\|operational` |
 | `POST` | `/api/cortex/memory` | Persistir aprendizado operacional ou preferência no SQLite/Postgres | `{ layer, key, value, domain? }` |
 | `GET` | `/api/cortex/skills` | Listar Skills disponíveis em `skills/` e no cofre | `{ skills: [{ id, name, domains[], description, enabled }] }` |
-| `GET/PUT` | `/api/cortex/config` | Ler e atualizar nível de autonomia padrão, provedor LLM e permissões por site | `{ autonomy_mode, llm_provider, allowed_domains[], blocked_domains[] }` |
+| `GET/PUT` | `/api/cortex/config` | Ler e atualizar nível de autonomia padrão, provedor LLM persistido no banco (`cortex_config`, ADR-073) e permissões por site | `{ autonomy, autonomy_mode, playwright_enabled, llm_provider, llm_base_url, llm_model, llm_api_key_masked?, has_api_key, allowed_domains[], blocked_domains[], updated_at }` |
 | `GET` | `/api/cortex/notes/summary` | Listar árvore de notas com contadores (`total`, `recent`, `tags[]` com contagem) | `{ total, notes[], tags: [{ name, count }] }` |
 | `GET` | `/api/cortex/notes/wikilinks` | Autocomplete de `[[wikilinks]]` por prefixo de título ou caminho relativo | `?q=prefix` → `{ suggestions: [{ id, title, path }] }` |
 | `GET/POST` | `/api/cortex/notes/tags` | Consultar tags da nota, criar `+ Nova Tag` ou atualizar frontmatter de tags | `{ path, tags[], backlinks[] }` |
@@ -97,7 +97,7 @@ Todas as rotas abaixo devem ser registradas em `isProtocolPath(urlPath)` no `htt
   3. **Smart Capture (Seletor)**: Leitura real da aba ativa via Content Script, seleção de 3 modos e switch de consentimento para expandir comentários.
   4. **Prévia da Captura**: 5 abas (`Resumo`, `Texto`, `HTML`, `Links`, `Mídias`) e botão `Enviar como Contexto ao Cortex`.
   5. **Proposta de Memória (ADR-069)**: Caminho relativo, categoria e tags editáveis, prévia colapsável e botão `✓ Salvar no Cérebro`.
-  6. **Editor FrankMD (`/notes`)**: Números de linha, toolbar com `[[Wikilink]]`, frontmatter YAML colapsável, árvore de notas à esquerda e painel direito de Metadados/Tags/Backlinks.
+  6. **Editor Markdown (`/notes`)**: Números de linha, toolbar com `[[Wikilink]]`, frontmatter YAML colapsável, árvore de notas à esquerda e painel direito de Metadados/Tags/Backlinks.
   7. **Grafo do Cérebro (`/graph`)**: Canvas force-directed com filtros de nós à esquerda e Triptych Inspector à direita com `Abrir Nota no Editor`.
   8. **Menu `Mais ▾`**: Acesso rápido a `Code Graph`, `Drift Semântico` e `Overview MCP`.
   9. **Configurações (`Config`)**: Modal protegido por PIN para URL do MCP, autonomia, provedor LLM e sincronização GitHub.
@@ -158,12 +158,12 @@ Para manter meu cofre organizado e livre de gravações automáticas indesejadas
 - **AC-06-01**: WHEN Cortex proposes a memory note, the system SHALL render editable inputs for relative file path, category, tags, and a collapsible content preview.
 - **AC-06-02**: THE system SHALL execute `memory_write_note` only after an explicit click on `Salvar no Cérebro`.
 
-### US-07: Editor de Notas Markdown (FrankMD — Tela 6)
+### US-07: Editor de Notas Markdown (Tela 6)
 Como curador de conhecimento editando notas no navegador,  
 Quero um editor Markdown completo com painel de notas/tags, frontmatter YAML colapsável, números de linha, botão `[[Wikilink]]` com autocomplete e inspector de metadados/backlinks,  
 Para criar, editar e interligar notas no meu Cérebro com a mesma fluidez do Obsidian.
 
-- **AC-07-01**: WHEN viewing `/notes`, the system SHALL render a 3-pane layout with left navigation (`+ Nova Nota`, `Todas`, `Recentes`, `Favoritas`, `Tags` with counts, and `Backlinks`), center FrankMD editor, and right inspector (`Metadados`, `Tags`, `Backlinks`).
+- **AC-07-01**: WHEN viewing `/notes`, the system SHALL render a 3-pane layout with left navigation (`+ Nova Nota`, `Todas`, `Recentes`, `Favoritas`, `Tags` with counts, and `Backlinks`), center Markdown editor, and right inspector (`Metadados`, `Tags`, `Backlinks`).
 - **AC-07-02**: WHEN editing a note in the center pane, the system SHALL display line numbers, a collapsible YAML frontmatter section (`title`, `category`, `tags`, `summary`), a Live Split Preview toggle, and a formatting toolbar (`H2`, `H3`, `B`, `I`, `S`, `</>`, `{}`, `T`, and `Inserir Wikilink [[...]]`).
 - **AC-07-03**: WHEN the user clicks `Inserir Wikilink [[...]]` or types `[[`, the system SHALL query `/api/cortex/notes/wikilinks` to offer autocomplete suggestions from existing vault notes.
 - **AC-07-04**: WHEN the user clicks `+ Nova Tag` in the right inspector or edits tags, the system SHALL update the note's YAML frontmatter and persist via `memory_write_note`, updating the save status indicator (`🟢 Salvo`).
