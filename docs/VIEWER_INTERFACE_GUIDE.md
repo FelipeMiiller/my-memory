@@ -81,8 +81,8 @@ Inspirada no padrão shadcn/ui (TeamSwitcher + Navigation):
 
 ---
 
-### 3.3 📝 Rota 3: Notas & Editor FrankMD-Style (`viewer/src/routes/notes.tsx`)
-- **Objetivo**: Ambiente de leitura, criação e edição de notas Markdown, inspirado no **FrankMD** (Akita on Rails) e **Obsidian**, com soberania total do sistema de arquivos (*filesystem-first*).
+### 3.3 📝 Rota 3: Notas & Editor Markdown (`viewer/src/routes/notes.tsx`)
+- **Objetivo**: Ambiente de leitura, criação e edição de notas Markdown, com soberania total do sistema de arquivos (*filesystem-first*).
 - **Layout de 2 Colunas**:
   - **Coluna Esquerda (Navegador de Arquivos)**:
     - Painel de Filtros rápidos: filtro por extensão (`md`) e filtro por diretório relativo (`docs/adr`, `notes/`).
@@ -94,7 +94,7 @@ Inspirada no padrão shadcn/ui (TeamSwitcher + Navigation):
       - Nome do arquivo selecionado e badge `Alterado` quando houver modificações não salvas.
       - **Alternador de 3 Modos de Visualização**:
         - 👁️ **Leitura**: Exibe apenas a nota renderizada com `@tanstack/markdown` e wikilinks clicáveis.
-        - 📑 **Split View**: Lado a lado — editor de texto Markdown à esquerda e preview ao vivo à direita (estilo FrankMD).
+        - 📑 **Split View**: Lado a lado — editor de texto Markdown à esquerda e preview ao vivo à direita.
         - 💻 **Editor Puro**: Editor de texto em largura total.
       - Botão **"Salvar"**: Invoca a tool `memory_write_note`, com feedback visual e suporte a atalho de teclado `Ctrl+S` / `Cmd+S`.
     - **Barra de Ferramentas de Formatação (Toolbar)**:
