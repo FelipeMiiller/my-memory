@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { McpError, callTool, getHealth, mcpUrl } from "./mcp-client"
+import { McpError, callTool, getHealth, mcpBaseUrl, mcpUrl } from "./mcp-client"
 import { doctorReportSchema } from "./schemas"
 
 const RELATORIO_VALIDO = {
@@ -254,5 +254,34 @@ describe("health do MCP", () => {
     )
 
     await expect(getHealth()).rejects.toBeInstanceOf(McpError)
+  })
+})
+
+describe("mcpBaseUrl (MV3 chrome-extension: e localStorage)", () => {
+  it("retorna http://localhost:8080 quando protocol === 'chrome-extension:' (mata Mutant 4)", () => {
+    vi.stubEnv("VITE_MCP_BASE_URL", "")
+    vi.stubGlobal("window", {
+      location: { protocol: "chrome-extension:" },
+      localStorage: { getItem: () => null },
+    })
+
+    expect(mcpBaseUrl()).toBe("http://localhost:8080")
+    expect(mcpUrl("/health")).toBe("http://localhost:8080/health")
+  })
+
+  it("usa localStorage.getItem('cortex_mcp_url') removendo barra final", () => {
+    vi.stubEnv("VITE_MCP_BASE_URL", "")
+    vi.stubGlobal("window", {
+      location: { protocol: "chrome-extension:" },
+      localStorage: {
+        getItem: (k: string) =>
+          k === "cortex_mcp_url" ? "http://127.0.0.1:9090///" : null,
+      },
+    })
+
+    expect(mcpBaseUrl()).toBe("http://127.0.0.1:9090")
+    expect(mcpUrl("/api/cortex/chat")).toBe(
+      "http://127.0.0.1:9090/api/cortex/chat"
+    )
   })
 })

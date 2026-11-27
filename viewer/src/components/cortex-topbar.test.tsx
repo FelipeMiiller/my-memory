@@ -104,5 +104,20 @@ describe("CortexTopBar (switcher de repositório / escopo)", () => {
     fireEvent.change(select, { target: { value: "repo_abc123" } })
     expect(useViewerStore.getState().activeRepoId).toBe("repo_abc123")
     expect(useViewerStore.getState().activeScope).toBe("repo")
+    expect(screen.getByText("MCP Online")).toBeTruthy()
+  })
+
+  it("exibe badge 'MCP Offline' quando useHealth falha (AC-02-01)", () => {
+    useHealthMock.mockReturnValue({
+      isSuccess: false,
+      isPending: false,
+      isError: true,
+      error: new Error("Network error"),
+      data: undefined,
+    })
+
+    render(<CortexTopBar />)
+
+    expect(screen.getByText("MCP Offline")).toBeTruthy()
   })
 })
