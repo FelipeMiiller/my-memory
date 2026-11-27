@@ -720,18 +720,69 @@ func (s *PostgresStore) SearchKNNWithOptions(ctx context.Context, repo string, q
 	for rows.Next() {
 		var r SearchResult
 		if err := rows.Scan(&r.ChunkID, &r.DocumentID, &r.Repository, &r.Content, &r.Distance, &r.UpdatedAt, &r.MTime, &r.Abstract, &r.Category); err != nil {
+			rows.Close()
 			return nil, err
 		}
-
-		neighbors, err := s.GetNodeNeighbors(ctx, r.Repository, r.DocumentID, 1)
-		if err == nil {
-			r.Neighbors = neighbors
-		}
-
 		results = append(results, r)
 	}
+	rows.Close()
 
+	s.populateSearchNeighbors(ctx, repo, results)
 	return results, nil
+}
+
+// populateSearchNeighbors busca em lote (1 query única) os vizinhos de 1 salto dos documentos retornados.
+func (s *PostgresStore) populateSearchNeighbors(ctx context.Context, repo string, results []SearchResult) {
+	if len(results) == 0 {
+		return
+	}
+	docSet := make(map[string]bool, len(results))
+	docIDs := make([]string, 0, len(results))
+	for _, r := range results {
+		if r.DocumentID != "" && !docSet[r.DocumentID] {
+			docSet[r.DocumentID] = true
+			docIDs = append(docIDs, r.DocumentID)
+		}
+	}
+	if len(docIDs) == 0 {
+		return
+	}
+
+	args := make([]any, 0, len(docIDs)+1)
+	args = append(args, repo)
+	placeholders := make([]string, len(docIDs))
+	for i, id := range docIDs {
+		placeholders[i] = fmt.Sprintf("$%d", i+2)
+		args = append(args, id)
+	}
+
+	q := fmt.Sprintf(`
+		SELECT DISTINCT source_id, target_id
+		FROM graph_edges
+		WHERE ($1 = '' OR repository = $1)
+		  AND source_id IN (%s)
+		  AND target_id NOT LIKE 'code:%%'
+		ORDER BY source_id, target_id
+	`, strings.Join(placeholders, ", "))
+
+	nRows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return
+	}
+	defer nRows.Close()
+
+	neighborsMap := make(map[string][]string, len(docIDs))
+	for nRows.Next() {
+		var src, dst string
+		if scanErr := nRows.Scan(&src, &dst); scanErr == nil {
+			neighborsMap[src] = append(neighborsMap[src], dst)
+		}
+	}
+	for i := range results {
+		if nb, ok := neighborsMap[results[i].DocumentID]; ok {
+			results[i].Neighbors = nb
+		}
+	}
 }
 
 func (s *PostgresStore) GetNodeNeighbors(ctx context.Context, repo string, nodeID string, maxDepth int) ([]string, error) {
@@ -815,18 +866,15 @@ func (s *PostgresStore) SearchFTSWithOptions(ctx context.Context, repo string, q
 		var r SearchResult
 		var rank float64
 		if err := rows.Scan(&r.ChunkID, &r.DocumentID, &r.Repository, &r.Content, &rank, &r.UpdatedAt, &r.MTime, &r.Abstract, &r.Category); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		r.Distance = rank
-
-		neighbors, err := s.GetNodeNeighbors(ctx, r.Repository, r.DocumentID, 1)
-		if err == nil {
-			r.Neighbors = neighbors
-		}
-
 		results = append(results, r)
 	}
+	rows.Close()
 
+	s.populateSearchNeighbors(ctx, repo, results)
 	return results, nil
 }
 
@@ -857,22 +905,68 @@ func (s *PostgresStore) SearchHybridWithOptions(ctx context.Context, repo string
 	}
 
 	// 3. Expansão de vizinhos estruturais no grafo a partir das sementes mais relevantes
-	seedDocs := make(map[string]bool)
+	seedDocs := make([]string, 0, 6)
+	seedSeen := make(map[string]bool, 6)
 	for _, r := range ftsResults {
 		if len(seedDocs) >= 3 {
 			break
 		}
-		seedDocs[r.DocumentID] = true
+		if !seedSeen[r.DocumentID] {
+			seedSeen[r.DocumentID] = true
+			seedDocs = append(seedDocs, r.DocumentID)
+		}
 	}
 	for _, r := range vecResults {
 		if len(seedDocs) >= 6 {
 			break
 		}
-		seedDocs[r.DocumentID] = true
+		if !seedSeen[r.DocumentID] {
+			seedSeen[r.DocumentID] = true
+			seedDocs = append(seedDocs, r.DocumentID)
+		}
+	}
+
+	neighborBySeed := make(map[string][]string, len(seedDocs))
+	for _, r := range ftsResults {
+		if len(r.Neighbors) > 0 {
+			neighborBySeed[r.DocumentID] = r.Neighbors
+		}
+	}
+	for _, r := range vecResults {
+		if len(r.Neighbors) > 0 {
+			neighborBySeed[r.DocumentID] = r.Neighbors
+		}
+	}
+
+	neighborSet := make(map[string]bool)
+	neighborDocs := make([]string, 0, 32)
+	const maxGraphNeighborDocs = 60
+	for _, seed := range seedDocs {
+		neighbors, cached := neighborBySeed[seed]
+		if !cached {
+			var nErr error
+			neighbors, nErr = s.GetNodeNeighbors(ctx, repo, seed, 1)
+			if nErr != nil {
+				continue
+			}
+		}
+		for _, n := range neighbors {
+			// Nós de código (`code:...`) moram em `code_symbols`, nunca em `chunks`.
+			if n == "" || strings.HasPrefix(n, "code:") || neighborSet[n] {
+				continue
+			}
+			neighborSet[n] = true
+			neighborDocs = append(neighborDocs, n)
+			if len(neighborDocs) >= maxGraphNeighborDocs {
+				break
+			}
+		}
+		if len(neighborDocs) >= maxGraphNeighborDocs {
+			break
+		}
 	}
 
 	var graphResults []SearchResult
-	seenChunks := make(map[string]bool)
 	cat := strings.TrimSpace(searchOpts.Category)
 	tag := strings.TrimSpace(searchOpts.Tag)
 	// O padrão casa as descendentes da tag (`inbox` → `inbox/to-read`). O
@@ -882,42 +976,49 @@ func (s *PostgresStore) SearchHybridWithOptions(ctx context.Context, repo string
 	if tag != "" {
 		tagPattern = EscapeLikePattern(tag) + "/%"
 	}
-	for seed := range seedDocs {
-		neighbors, err := s.GetNodeNeighbors(ctx, repo, seed, 1)
-		if err != nil {
-			continue
+	if len(neighborDocs) > 0 {
+		// Query única em lote (evita N+1 sobre TLS com nós de grafo / ponte AST).
+		args := make([]any, 0, len(neighborDocs)+5)
+		args = append(args, repo, cat, tag, tag, tagPattern)
+		placeholders := make([]string, len(neighborDocs))
+		for i, nID := range neighborDocs {
+			placeholders[i] = fmt.Sprintf("$%d", 6+i)
+			args = append(args, nID)
 		}
+		q := fmt.Sprintf(`
+			SELECT c.id, c.document_id, c.repository, c.content, COALESCE(d.updated_at, 0), COALESCE(d.mtime, 0),
+			       COALESCE(d.abstract, ''), COALESCE(d.category, 'resource')
+			FROM (
+				SELECT id, document_id, repository, content, chunk_index,
+				       ROW_NUMBER() OVER (PARTITION BY repository, document_id ORDER BY chunk_index) AS rn
+				FROM chunks
+				WHERE ($1 = '' OR repository = $1)
+				  AND document_id IN (%s)
+			) c
+			LEFT JOIN documents d ON d.id = c.document_id AND d.repository = c.repository
+			WHERE c.rn <= 2
+			  AND ($2 = '' OR LOWER(d.category) = LOWER($2))
+			  AND ($3 = '' OR EXISTS (
+			      SELECT 1 FROM document_tags dt
+			      WHERE dt.document_id = d.id AND dt.repository = c.repository
+			        AND (dt.tag_key = $4 OR dt.tag_key LIKE $5 ESCAPE '\')
+			  ))
+			ORDER BY c.document_id, c.chunk_index
+		`, strings.Join(placeholders, ", "))
 
-		for _, n := range neighbors {
-			rows, err := s.db.QueryContext(ctx, `
-				SELECT c.id, c.document_id, c.repository, c.content, COALESCE(d.updated_at, 0), COALESCE(d.mtime, 0),
-				       COALESCE(d.abstract, ''), COALESCE(d.category, 'resource')
-				FROM chunks c
-				LEFT JOIN documents d ON d.id = c.document_id AND d.repository = c.repository
-				WHERE c.document_id = $1 AND ($2 = '' OR c.repository = $2)
-				  AND ($3 = '' OR LOWER(d.category) = LOWER($3))
-				  AND ($4 = '' OR EXISTS (
-				      SELECT 1 FROM document_tags dt
-				      WHERE dt.document_id = d.id AND dt.repository = c.repository
-				        AND (dt.tag_key = $5 OR dt.tag_key LIKE $6 ESCAPE '\')
-				  ))
-				ORDER BY chunk_index
-				LIMIT 2
-			`, n, repo, cat, tag, tag, tagPattern)
-			if err != nil {
-				continue
-			}
-
+		rows, err := s.db.QueryContext(ctx, q, args...)
+		if err == nil {
+			defer rows.Close()
+			seenChunks := make(map[string]bool)
 			for rows.Next() {
 				var gr SearchResult
-				if err := rows.Scan(&gr.ChunkID, &gr.DocumentID, &gr.Repository, &gr.Content, &gr.UpdatedAt, &gr.MTime, &gr.Abstract, &gr.Category); err == nil {
+				if scanErr := rows.Scan(&gr.ChunkID, &gr.DocumentID, &gr.Repository, &gr.Content, &gr.UpdatedAt, &gr.MTime, &gr.Abstract, &gr.Category); scanErr == nil {
 					if !seenChunks[gr.ChunkID] {
 						seenChunks[gr.ChunkID] = true
 						graphResults = append(graphResults, gr)
 					}
 				}
 			}
-			rows.Close()
 		}
 	}
 
