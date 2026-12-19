@@ -96,3 +96,77 @@ func TestSaveToFile(t *testing.T) {
 		t.Errorf("Conteúdo não contém o nó esperado: %s", string(content))
 	}
 }
+
+func TestValidate_AceitaCanvasValido(t *testing.T) {
+	raw := `{"nodes":[{"id":"raiz","type":"text","x":0,"y":0,"width":100,"height":50,"text":"Raiz"},{"id":"n1","type":"file","x":10,"y":10,"width":100,"height":50,"file":"notes/alvo.md"}],"edges":[{"id":"e1","fromNode":"raiz","toNode":"n1"}]}`
+
+	parsed, err := Validate([]byte(raw))
+	if err != nil {
+		t.Fatalf("Validate rejeitou canvas válido: %v", err)
+	}
+	if len(parsed.Nodes) != 2 {
+		t.Errorf("nós = %d, esperava 2", len(parsed.Nodes))
+	}
+	if len(parsed.Edges) != 1 {
+		t.Errorf("arestas = %d, esperava 1", len(parsed.Edges))
+	}
+	if root := parsed.RootNodeID(); root != "raiz" {
+		t.Errorf("nó raiz = %q, esperava 'raiz'", root)
+	}
+	files := parsed.ReferencedFiles()
+	if len(files) != 1 || files[0] != "notes/alvo.md" {
+		t.Errorf("arquivos referenciados = %v, esperava [notes/alvo.md]", files)
+	}
+}
+
+func TestValidate_RejeitaCanvasInvalido(t *testing.T) {
+	cases := map[string]string{
+		"json malformado":   `{"nodes":`,
+		"sem nodes":         `{"edges":[]}`,
+		"nodes nao lista":   `{"nodes":{}}`,
+		"id duplicado":      `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":1,"height":1},{"id":"a","type":"text","x":0,"y":0,"width":1,"height":1}]}`,
+		"tipo desconhecido": `{"nodes":[{"id":"a","type":"zzz","x":0,"y":0,"width":1,"height":1}]}`,
+		"geometria ausente": `{"nodes":[{"id":"a","type":"text"}]}`,
+		"file sem file":     `{"nodes":[{"id":"a","type":"file","x":0,"y":0,"width":1,"height":1}]}`,
+		"link sem url":      `{"nodes":[{"id":"a","type":"link","x":0,"y":0,"width":1,"height":1}]}`,
+		"aresta orfa":       `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":1,"height":1}],"edges":[{"id":"e","fromNode":"a","toNode":"z"}]}`,
+		"aresta sem id":     `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":1,"height":1}],"edges":[{"fromNode":"a","toNode":"a"}]}`,
+	}
+
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Validate([]byte(raw)); err == nil {
+				t.Errorf("Validate aceitou canvas inválido (%s)", name)
+			}
+		})
+	}
+}
+
+func TestRootNodeID_SemRaiz(t *testing.T) {
+	// Todo nó tem aresta de entrada: não há raiz.
+	raw := `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":1,"height":1},{"id":"b","type":"text","x":0,"y":0,"width":1,"height":1}],"edges":[{"id":"e","fromNode":"b","toNode":"a"}]}`
+	parsed, err := Validate([]byte(raw))
+	if err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if root := parsed.RootNodeID(); root != "b" {
+		t.Errorf("nó raiz = %q, esperava 'b' (nó sem aresta de entrada)", root)
+	}
+
+	empty := &Canvas{}
+	if root := empty.RootNodeID(); root != "" {
+		t.Errorf("nó raiz de canvas vazio = %q, esperava vazio", root)
+	}
+}
+
+func TestReferencedFiles_Deduplica(t *testing.T) {
+	raw := `{"nodes":[{"id":"a","type":"file","x":0,"y":0,"width":1,"height":1,"file":"x.md"},{"id":"b","type":"file","x":0,"y":0,"width":1,"height":1,"file":"x.md"},{"id":"c","type":"text","x":0,"y":0,"width":1,"height":1}]}`
+	parsed, err := Validate([]byte(raw))
+	if err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	files := parsed.ReferencedFiles()
+	if len(files) != 1 || files[0] != "x.md" {
+		t.Errorf("arquivos referenciados = %v, esperava [x.md]", files)
+	}
+}

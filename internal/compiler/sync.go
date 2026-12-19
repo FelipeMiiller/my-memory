@@ -2,8 +2,13 @@ package compiler
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/FelipeMiiller/my-memory/internal/embedder"
 	"github.com/FelipeMiiller/my-memory/internal/event_runtime"
@@ -102,8 +107,189 @@ func (s *SyncEngine) SyncFile(ctx context.Context, absPath string) (*watcher.Ind
 	return &watcher.IndexResult{Action: "skipped", DocID: absPath}, nil
 }
 
+// BatchNoteInput descreve uma nota do lote de importação (ADR-076 D-6).
+type BatchNoteInput struct {
+	// Path é o caminho relativo da nota no vault.
+	Path string
+	// Title é o título opcional da nota.
+	Title string
+	// Content é o corpo Markdown já com o frontmatter de origem.
+	Content string
+	// Tags são as tags conceituais da nota.
+	Tags []string
+	// Aliases são os títulos alternativos da nota.
+	Aliases []string
+	// NoteType é a classificação da nota (ex: "concept").
+	NoteType string
+	// Relations são as arestas tipadas da nota.
+	Relations []parser.EdgeConnection
+	// Overwrite permite substituir um arquivo pré-existente.
+	Overwrite bool
+}
+
+// WriteAndSyncNotesBatch grava N notas em UMA transação (ADR-076 D-6).
+//
+// A atomicidade é a do writer (ADR-044): as N notas e os N envelopes
+// `memory.committed` entram no event log juntos, ou nada entra. A indexação
+// é cirúrgica e acontece DEPOIS do commit, nota a nota — um arquivo já
+// gravado nunca fica sem indexar por causa de falha de indexação.
+func WriteAndSyncNotesBatch(
+	ctx context.Context,
+	sync *SyncEngine,
+	vaultRoot string,
+	inputs []BatchNoteInput,
+	actor string,
+) ([]*NoteResult, []*watcher.IndexResult, error) {
+	if len(inputs) == 0 {
+		return nil, nil, fmt.Errorf("lote de notas vazio")
+	}
+
+	prepared := make([]*PreparedNote, 0, len(inputs))
+	for _, input := range inputs {
+		p, err := PrepareNoteWrite(
+			vaultRoot,
+			input.Path,
+			input.Title,
+			input.Content,
+			input.Tags,
+			input.Aliases,
+			input.NoteType,
+			input.Relations,
+			input.Overwrite,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		prepared = append(prepared, p)
+	}
+
+	var w *writer.Writer
+	if sync != nil {
+		w = sync.Writer
+	}
+
+	var writeResults []writer.WriteResult
+	if w != nil {
+		reqs := make([]writer.WriteRequest, 0, len(prepared))
+		for _, p := range prepared {
+			// O writer transacional não cria diretórios (a criação é
+			// responsabilidade do chamador — ADR-044 §writeMarkdownAtomic).
+			if err := os.MkdirAll(filepath.Dir(p.AbsPath), 0755); err != nil {
+				return nil, nil, fmt.Errorf("falha ao criar diretório pai '%s': %w", filepath.Dir(p.AbsPath), err)
+			}
+			posixRel := strings.TrimPrefix(filepath.ToSlash(p.RelPath), "./")
+			reqs = append(reqs, writer.WriteRequest{
+				DocumentID:   posixRel,
+				Path:         p.AbsPath,
+				RelativePath: posixRel,
+				Content:      p.Content,
+				Actor:        actor,
+			})
+		}
+		batchResults, err := w.WriteBatch(ctx, reqs)
+		if err != nil {
+			return nil, nil, err
+		}
+		writeResults = batchResults
+	} else {
+		// Sem writer transacional (motor sem banco), o lote grava direto em
+		// disco — o mesmo caminho que o `WriteAtomicNoteWithWriter` usa.
+		for _, p := range prepared {
+			if err := os.MkdirAll(filepath.Dir(p.AbsPath), 0755); err != nil {
+				return nil, nil, fmt.Errorf("falha ao criar diretório pai '%s': %w", filepath.Dir(p.AbsPath), err)
+			}
+			if err := os.WriteFile(p.AbsPath, p.Content, 0644); err != nil {
+				return nil, nil, fmt.Errorf("falha ao gravar arquivo '%s': %w", p.AbsPath, err)
+			}
+		}
+	}
+
+	results := make([]*NoteResult, 0, len(prepared))
+	for i, p := range prepared {
+		noteRes := noteResultFromPrepared(p)
+		if w != nil && i < len(writeResults) {
+			noteRes.Revision = writeResults[i].Revision
+			noteRes.SHA256 = writeResults[i].ContentHash
+		}
+		results = append(results, noteRes)
+	}
+
+	indexResults := make([]*watcher.IndexResult, 0, len(prepared))
+	for _, p := range prepared {
+		idxRes, err := sync.SyncFileWithRoot(ctx, vaultRoot, p.AbsPath)
+		if err != nil {
+			return results, indexResults, fmt.Errorf("notas gravadas, mas falhou na sincronização: %w", err)
+		}
+		indexResults = append(indexResults, idxRes)
+	}
+
+	return results, indexResults, nil
+}
+
+// noteResultFromPrepared deriva o resultado de uma nota já preparada.
+func noteResultFromPrepared(p *PreparedNote) *NoteResult {
+	conns := parser.ExtractConnections(string(p.Content))
+	hasher := sha256.New()
+	hasher.Write(p.Content)
+	shaHex := hex.EncodeToString(hasher.Sum(nil))
+
+	noteTitle := ""
+	noteType := ""
+	if conns.Frontmatter != nil {
+		noteTitle = conns.Frontmatter.Title
+		if conns.Frontmatter.Properties != nil {
+			if tVal, ok := conns.Frontmatter.Properties["type"].(string); ok {
+				noteType = tVal
+			}
+		}
+	}
+	if noteTitle == "" {
+		baseName := filepath.Base(p.RelPath)
+		noteTitle = strings.TrimSuffix(baseName, filepath.Ext(baseName))
+	}
+	if noteType == "" {
+		noteType = "concept"
+	}
+
+	return &NoteResult{
+		Path:        p.RelPath,
+		AbsPath:     p.AbsPath,
+		SHA256:      shaHex,
+		Title:       noteTitle,
+		Type:        noteType,
+		Tags:        conns.Tags,
+		Aliases:     conns.Aliases,
+		Outgoing:    conns.OutgoingLinks,
+		EdgesCount:  len(conns.Edges),
+		Overwritten: p.Existed,
+	}
+}
+
+// WriteRawFile grava um arquivo no vault **sem** frontmatter, de forma
+// atômica (tmp + rename) e em UTF-8 sem BOM.
+//
+// É o caminho dos artefatos que não são notas Markdown — o `.canvas` de
+// ADR-076 D-2, por exemplo. O `.canvas` não é indexado como documento (o
+// indexador de notas é Markdown), então ele não passa pelo writer
+// transacional: ele é materializado e vinculado ao grafo por outro caminho.
+func WriteRawFile(vaultRoot, relativePath string, content []byte) (string, string, error) {
+	absPath, relPath, err := SafeResolvePath(vaultRoot, relativePath)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(absPath), 0755); err != nil {
+		return "", "", fmt.Errorf("falha ao criar diretório pai '%s': %w", filepath.Dir(absPath), err)
+	}
+	payload := []byte(strings.TrimPrefix(string(content), "\ufeff"))
+	if err := os.WriteFile(absPath, payload, 0644); err != nil {
+		return "", "", fmt.Errorf("falha ao gravar arquivo '%s': %w", absPath, err)
+	}
+	return absPath, relPath, nil
+}
+
 // WriteAndSyncNoteWithRevision grava a nota atomicamente respeitando a revisão esperada (ADR-044) e sincroniza
 func WriteAndSyncNoteWithRevision(
+
 	ctx context.Context,
 	sync *SyncEngine,
 	vaultRoot, requestedPath, title, content string,

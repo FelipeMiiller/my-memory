@@ -77,6 +77,34 @@ func TestStaticHandler_ServesHTMLWithContentType(t *testing.T) {
 	}
 }
 
+// TestStaticHandler_ServesWebmanifestWithManifestContentType prova o
+// requisito de instalabilidade do PWA (ADR-074 §3): o Go não conhece a
+// extensão `.webmanifest` — `mime.TypeByExtension` devolve string vazia — e
+// o Chrome recusa instalar sem `application/manifest+json`.
+func TestStaticHandler_ServesWebmanifestWithManifestContentType(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "app"), 0o755); err != nil {
+		t.Fatalf("falha ao criar app/: %v", err)
+	}
+	manifest := `{"name":"My-Memory","start_url":"/","display":"standalone"}`
+	if err := os.WriteFile(filepath.Join(root, "app", "manifest.webmanifest"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("falha ao escrever manifest.webmanifest: %v", err)
+	}
+
+	handler := NewStaticHandler(root, nil)
+	rec := doRequest(handler, http.MethodGet, "/manifest.webmanifest", "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperado 200 para o manifesto do PWA, obteve %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/manifest+json") {
+		t.Errorf("Content-Type inesperado para .webmanifest: %q", ct)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "display") {
+		t.Errorf("conteúdo inesperado: %q", body)
+	}
+}
+
 func TestStaticHandler_RejectsPathTraversal(t *testing.T) {
 	root := newStaticFixture(t)
 

@@ -254,6 +254,9 @@ func (s *PostgresStore) DiagnoseHealth(ctx context.Context, repo string, vaultRo
 	// são excluídos da contagem de órfãos — eles existem para leitura isolada, não
 	// como hubs do grafo. Sem isso, o Health Score fica saturado em ~74/100 só
 	// porque a maioria dos docs do repo é by-design.
+	// ADR-075 D-3: `notes/capturas/` entra na mesma lista — uma anotação avulsa
+	// (sem vínculo a documento) é by-design por definição, e capturar não pode
+	// degradar o Health Score do Cérebro.
 	orphanRows, err := s.db.QueryContext(ctx, `
 		SELECT id, title
 		FROM documents
@@ -266,6 +269,7 @@ func (s *PostgresStore) DiagnoseHealth(ctx context.Context, repo string, vaultRo
 		  AND (path NOT LIKE '%.agents\skills\%' AND path NOT LIKE '%.agents/skills/%')
 		  AND (path NOT LIKE '%.memory\%'  AND path NOT LIKE '%.memory/%')
 		  AND (path NOT LIKE '%.github\%'  AND path NOT LIKE '%.github/%')
+		  AND (path NOT LIKE '%notes\capturas\%' AND path NOT LIKE '%notes/capturas/%')
 		ORDER BY title
 	`, repo)
 	if err == nil {

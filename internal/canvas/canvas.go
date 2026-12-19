@@ -206,3 +206,125 @@ func (c *Canvas) SaveToFile(filePath string) error {
 	}
 	return os.WriteFile(filePath, data, 0644)
 }
+
+// Validate verifica um documento JSON Canvas 1.0 (ADR-076 D-2, AC-06-01).
+//
+// O importador do PWA valida o schema antes de gravar; a validação existe
+// também no backend porque a tool MCP é a porta de entrada sancionada
+// (D-6) e pode ser chamada por um agente que não passou pela UI.
+//
+// Regras verificadas: `nodes` é uma lista; cada nó tem `id` único, `type`
+// válido e geometria numérica; nós `file`/`link` carregam seu alvo; `edges`
+// referenciam nós existentes.
+func Validate(data []byte) (*Canvas, error) {
+	// Passe 1: geometria. A struct auxiliar usa ponteiros porque `0` é uma
+	// geometria válida e não pode ser confundido com "campo ausente".
+	var raw struct {
+		Nodes []struct {
+			ID     string `json:"id"`
+			Type   string `json:"type"`
+			X      *int   `json:"x"`
+			Y      *int   `json:"y"`
+			Width  *int   `json:"width"`
+			Height *int   `json:"height"`
+		} `json:"nodes"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("JSON Canvas inválido: %w", err)
+	}
+	if raw.Nodes == nil {
+		return nil, fmt.Errorf("JSON Canvas inválido: 'nodes' ausente ou não é uma lista")
+	}
+	for _, node := range raw.Nodes {
+		if node.X == nil || node.Y == nil || node.Width == nil || node.Height == nil {
+			return nil, fmt.Errorf("JSON Canvas inválido: nó sem geometria completa (x, y, width, height)")
+		}
+	}
+
+	// Passe 2: estrutura do documento.
+	var doc Canvas
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("JSON Canvas inválido: %w", err)
+	}
+
+	ids := make(map[string]bool, len(doc.Nodes))
+	for _, node := range doc.Nodes {
+		if node.ID == "" {
+			return nil, fmt.Errorf("JSON Canvas inválido: nó sem 'id'")
+		}
+		if ids[node.ID] {
+			return nil, fmt.Errorf("JSON Canvas inválido: 'id' de nó duplicado (%s)", node.ID)
+		}
+		ids[node.ID] = true
+
+		switch node.Type {
+		case NodeText, NodeFile, NodeLink, NodeGroup:
+		default:
+			return nil, fmt.Errorf("JSON Canvas inválido: tipo de nó desconhecido (%s)", node.Type)
+		}
+		if node.Type == NodeFile && node.File == "" {
+			return nil, fmt.Errorf("JSON Canvas inválido: nó 'file' sem 'file'")
+		}
+		if node.Type == NodeLink && node.URL == "" {
+			return nil, fmt.Errorf("JSON Canvas inválido: nó 'link' sem 'url'")
+		}
+	}
+
+	for _, edge := range doc.Edges {
+		if edge.ID == "" {
+			return nil, fmt.Errorf("JSON Canvas inválido: aresta sem 'id'")
+		}
+		if edge.FromNode == "" || edge.ToNode == "" {
+			return nil, fmt.Errorf("JSON Canvas inválido: aresta sem 'fromNode'/'toNode'")
+		}
+		if !ids[edge.FromNode] || !ids[edge.ToNode] {
+			return nil, fmt.Errorf("JSON Canvas inválido: aresta referencia nó inexistente")
+		}
+	}
+
+	return &doc, nil
+}
+
+// RootNodeID devolve o id do nó raiz do mapa — o primeiro nó que nenhuma
+// aresta aponta como destino (AC-06-03).
+//
+// Um mapa importado não tem um "root" declarado: o papel é derivado da
+// estrutura. Quando todos os nós têm aresta de entrada (ou o mapa é vazio),
+// não há raiz e o id devolvido é vazio.
+func (c *Canvas) RootNodeID() string {
+	if c == nil || len(c.Nodes) == 0 {
+		return ""
+	}
+	incoming := make(map[string]bool, len(c.Edges))
+	for _, edge := range c.Edges {
+		incoming[edge.ToNode] = true
+	}
+	for _, node := range c.Nodes {
+		if !incoming[node.ID] {
+			return node.ID
+		}
+	}
+	return ""
+}
+
+// ReferencedFiles devolve os caminhos de vault referenciados por nós do tipo
+// `file` — o material que o mapa "aponta" e que precisa entrar no grafo
+// (ADR-076 D-6, AC-06-02).
+func (c *Canvas) ReferencedFiles() []string {
+	if c == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(c.Nodes))
+	out := make([]string, 0, len(c.Nodes))
+	for _, node := range c.Nodes {
+		if node.Type != NodeFile || node.File == "" {
+			continue
+		}
+		if seen[node.File] {
+			continue
+		}
+		seen[node.File] = true
+		out = append(out, node.File)
+	}
+	return out
+}

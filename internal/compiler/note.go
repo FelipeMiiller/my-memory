@@ -247,8 +247,25 @@ func WriteAtomicNote(vaultRoot, requestedPath, title, content string, tags, alia
 	return WriteAtomicNoteWithWriter(context.Background(), vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite, nil, nil, "")
 }
 
-// WriteAtomicNoteWithWriter grava a nota utilizando o Writer transacional e controle de revisão (ADR-044) se fornecido
-func WriteAtomicNoteWithWriter(ctx context.Context, vaultRoot, requestedPath, title, content string, tags, aliases []string, noteType string, relations []parser.EdgeConnection, overwrite bool, w *writer.Writer, expectedRevision *int64, actor string) (*NoteResult, error) {
+// PreparedNote é o resultado da preparação de uma nota: caminho absoluto,
+// caminho relativo ao vault e os bytes finais (frontmatter já mesclado).
+//
+// A preparação é separada da gravação porque o modo lote do MCP (ADR-076 D-6)
+// precisa montar todas as notas ANTES de abrir a transação única do writer.
+type PreparedNote struct {
+	// AbsPath é o caminho absoluto do arquivo no disco.
+	AbsPath string
+	// RelPath é o caminho relativo ao vault (POSIX), usado como doc id.
+	RelPath string
+	// Content são os bytes finais a serem gravados.
+	Content []byte
+	// Existed indica que o arquivo já existia antes da gravação.
+	Existed bool
+}
+
+// PrepareNoteWrite resolve o caminho, valida o overwrite e monta os bytes
+// finais da nota (frontmatter canônico mesclado com o de origem).
+func PrepareNoteWrite(vaultRoot, requestedPath, title, content string, tags, aliases []string, noteType string, relations []parser.EdgeConnection, overwrite bool) (*PreparedNote, error) {
 	absPath, relPath, err := SafeResolvePath(vaultRoot, requestedPath)
 	if err != nil {
 		return nil, err
@@ -314,7 +331,23 @@ func WriteAtomicNoteWithWriter(ctx context.Context, vaultRoot, requestedPath, ti
 		}
 	}
 
-	finalBytes := []byte(fullBody.String())
+	return &PreparedNote{
+		AbsPath: absPath,
+		RelPath: relPath,
+		Content: []byte(fullBody.String()),
+		Existed: existed,
+	}, nil
+}
+
+// WriteAtomicNoteWithWriter grava a nota utilizando o Writer transacional e controle de revisão (ADR-044) se fornecido
+func WriteAtomicNoteWithWriter(ctx context.Context, vaultRoot, requestedPath, title, content string, tags, aliases []string, noteType string, relations []parser.EdgeConnection, overwrite bool, w *writer.Writer, expectedRevision *int64, actor string) (*NoteResult, error) {
+	prepared, err := PrepareNoteWrite(vaultRoot, requestedPath, title, content, tags, aliases, noteType, relations, overwrite)
+	if err != nil {
+		return nil, err
+	}
+	absPath := prepared.AbsPath
+	relPath := prepared.RelPath
+	finalBytes := prepared.Content
 
 	// Garante diretório pai
 	if err := os.MkdirAll(filepath.Dir(absPath), 0755); err != nil {
@@ -382,7 +415,7 @@ func WriteAtomicNoteWithWriter(ctx context.Context, vaultRoot, requestedPath, ti
 		Aliases:     conns.Aliases,
 		Outgoing:    conns.OutgoingLinks,
 		EdgesCount:  len(conns.Edges),
-		Overwritten: existed,
+		Overwritten: prepared.Existed,
 		Revision:    rev,
 	}, nil
 }

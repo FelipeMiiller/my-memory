@@ -187,19 +187,36 @@ type committedPayload struct {
 // diverge. Step 3 (precondition failure) is reported via
 // *PreconditionError, a conflict.detected event is emitted for
 // forensics, and disk is NOT touched.
-func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, error) {
+// preparedWrite carrega o resultado das etapas de preparação de uma escrita
+// (validação, política, hash e precondição) — o que `Write` e `WriteBatch`
+// compartilham antes de abrir a transação.
+type preparedWrite struct {
+	req            WriteRequest
+	docID          string
+	dbPath         string
+	contentHash    string
+	newRev         int64
+	policyDecision policy.Decision
+}
+
+// prepareWrite executa as etapas 1 a 3 do fluxo de escrita (validação,
+// consulta do documento existente, gate de política, hash e precondição).
+//
+// Elas acontecem ANTES da transação porque são todas fail-fast: um erro aqui
+// não toca o disco nem o event log (ADR-044 §P1 AC 1).
+func (w *Writer) prepareWrite(ctx context.Context, req WriteRequest) (*preparedWrite, error) {
 	// --- 1. validate ---
 	if req.Path == "" {
-		return WriteResult{}, fmt.Errorf("%w: path is empty", ErrWriteFailed)
+		return nil, fmt.Errorf("%w: path is empty", ErrWriteFailed)
 	}
 	if !filepath.IsAbs(req.Path) {
-		return WriteResult{}, fmt.Errorf("%w: path must be absolute (got %q)", ErrWriteFailed, req.Path)
+		return nil, fmt.Errorf("%w: path must be absolute (got %q)", ErrWriteFailed, req.Path)
 	}
 	if len(req.Content) == 0 {
-		return WriteResult{}, fmt.Errorf("%w: content is empty", ErrWriteFailed)
+		return nil, fmt.Errorf("%w: content is empty", ErrWriteFailed)
 	}
 	if len(req.Content) > MaxWriteBytes {
-		return WriteResult{}, fmt.Errorf("%w: content size %d exceeds hard limit %d MiB",
+		return nil, fmt.Errorf("%w: content size %d exceeds hard limit %d MiB",
 			ErrWriteFailed, len(req.Content), MaxWriteBytes/(1<<20))
 	}
 
@@ -225,21 +242,23 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 	// caller must obtain approval out-of-band and retry.
 	//
 	// policyDecisionID is "" when no engine is configured (backward-
-	// compat path) — empty string is omitted from the envelope JSON
-	// via the omitempty tag on committedPayload.PolicyDecisionID.
+	// compat path) — empty string would otherwise be JSON-marshaled
+	// with omitempty (omitted) but the field-level decision logic is
+	// clearer this way: zero-value Decision is a sentinel meaning
+	// "no policy configured".
 	var policyDecision policy.Decision
 	if req.PolicyEngine != nil {
 		policyDecision = req.PolicyEngine.Decide(req.Actor, req.Path, policy.OpWrite)
 		switch policyDecision {
 		case policy.Deny:
-			return WriteResult{}, fmt.Errorf("%w: actor=%s path=%s", ErrPolicyDenied, req.Actor, req.Path)
+			return nil, fmt.Errorf("%w: actor=%s path=%s", ErrPolicyDenied, req.Actor, req.Path)
 		case policy.RequireApproval:
 			// Best-effort: emit the request so operators can see
 			// what was held back. The caller gets the structured
 			// error and decides what to do (poll for approval,
 			// queue for human review, etc.).
 			w.emitApprovalRequested(ctx, docID, req, policyDecision)
-			return WriteResult{}, fmt.Errorf("%w: actor=%s path=%s", ErrApprovalRequired, req.Actor, req.Path)
+			return nil, fmt.Errorf("%w: actor=%s path=%s", ErrApprovalRequired, req.Actor, req.Path)
 		case policy.Allow:
 			// fall through — committed payload will carry
 			// PolicyDecisionID = "allow" so audit can correlate.
@@ -261,7 +280,7 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 			// write — operators can correlate the attempt with
 			// the rejection later.
 			w.emitConflictDetected(ctx, docID, req, expected, err)
-			return WriteResult{}, err
+			return nil, err
 		}
 		newRev = expected + 1
 	} else {
@@ -270,18 +289,24 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 		newRev = currentRev + 1
 	}
 
-	// --- 4. BEGIN IMMEDIATE ---
-	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil {
-		return WriteResult{}, fmt.Errorf("%w: begin tx: %v", ErrDatabaseUnavailable, err)
-	}
-	// rollback is a no-op after Commit; safe to defer unconditionally.
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
+	return &preparedWrite{
+		req:            req,
+		docID:          docID,
+		dbPath:         dbPath,
+		contentHash:    contentHash,
+		newRev:         newRev,
+		policyDecision: policyDecision,
+	}, nil
+}
+
+// commitInTx executa as etapas 5 a 7 do fluxo de escrita dentro da
+// transação do chamador: grava o arquivo, emite o envelope `memory.committed`
+// e faz o UPSERT da linha em `documents`.
+//
+// Em qualquer falha, o arquivo gravado é removido (ação compensadora) para
+// que o sistema de arquivos e o banco não diverjam.
+func (w *Writer) commitInTx(ctx context.Context, tx *sql.Tx, p *preparedWrite) (WriteResult, error) {
+	req := p.req
 
 	// --- 5. write .md atomically ---
 	if err := writeMarkdownAtomic(req.Path, req.Content); err != nil {
@@ -294,11 +319,11 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 	compensate := func() { _ = os.Remove(req.Path) }
 
 	// --- 6. emit memory.committed envelope ---
-	committedEnv := event_runtime.NewEnvelope("memory.committed", docID)
+	committedEnv := event_runtime.NewEnvelope("memory.committed", p.docID)
 	committedEnv.Actor = req.Actor
 	committedEnv.CorrelationID = req.CorrelationID
 	committedEnv.CausationID = req.CausationID
-	committedEnv.Revision = int(newRev)
+	committedEnv.Revision = int(p.newRev)
 	// Only stamp policy_decision_id when a policy engine was actually
 	// consulted. Empty string would otherwise be JSON-marshaled
 	// with omitempty (omitted) but the field-level decision logic is
@@ -306,16 +331,16 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 	// "no policy configured".
 	policyDecisionID := ""
 	if req.PolicyEngine != nil {
-		policyDecisionID = policyDecision.String()
+		policyDecisionID = p.policyDecision.String()
 	}
 	payloadRelPath := ""
-	if !isOSAbs(dbPath) {
-		payloadRelPath = dbPath
+	if !isOSAbs(p.dbPath) {
+		payloadRelPath = p.dbPath
 	}
 	committedEnv.Payload, _ = json.Marshal(committedPayload{
 		Path:             req.Path,
 		RelativePath:     payloadRelPath,
-		ContentHash:      contentHash,
+		ContentHash:      p.contentHash,
 		SizeBytes:        len(req.Content),
 		Anchors:          extractWikilinks(req.Content),
 		Oversize:         len(req.Content) > WarnWriteBytes,
@@ -336,9 +361,9 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 	}
 
 	// --- 7. UPSERT documents row ---
-	newRev = int64(committedEnv.Revision)
+	newRev := int64(committedEnv.Revision)
 	now := time.Now().Unix()
-	_, err = tx.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO documents (id, path, revision, last_event_id, updated_at, content_hash)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
@@ -347,28 +372,119 @@ func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, erro
 			last_event_id= excluded.last_event_id,
 			updated_at   = excluded.updated_at,
 			content_hash = excluded.content_hash
-	`, docID, dbPath, newRev, committedEnv.EventID, now, contentHash)
+	`, p.docID, p.dbPath, newRev, committedEnv.EventID, now, p.contentHash)
 	if err != nil {
 		compensate()
 		return WriteResult{}, fmt.Errorf("%w: upsert document: %v", ErrDatabaseUnavailable, err)
 	}
 
-	// --- 8. COMMIT ---
-	if err := tx.Commit(); err != nil {
-		compensate()
-		return WriteResult{}, fmt.Errorf("%w: commit: %v", ErrDatabaseUnavailable, err)
-	}
-	committed = true
-
 	return WriteResult{
 		EventID:         committedEnv.EventID,
 		Sequence:        committedEnv.Sequence,
 		Revision:        newRev,
-		ContentHash:     contentHash,
+		ContentHash:     p.contentHash,
 		Path:            req.Path,
 		SizeBytes:       len(req.Content),
 		OversizeWarning: len(req.Content) > WarnWriteBytes,
 	}, nil
+}
+
+// WriteBatch grava N arquivos do vault em UMA única transação
+// (ADR-076 D-6 — importação em lote pelo caminho sancionado).
+//
+// A atomicidade é a mesma do `Write` individual, mas estendida ao lote
+// inteiro: ou os N arquivos são gravados e os N envelopes `memory.committed`
+// entram no event log, ou nada é gravado. Na falha, todos os arquivos
+// escritos pelo lote são removidos (ação compensadora) e a transação é
+// revertida.
+//
+// A preparação de todas as escritas acontece ANTES de abrir a transação:
+// um erro de validação, política ou precondição em qualquer item aborta o
+// lote inteiro sem tocar o disco.
+func (w *Writer) WriteBatch(ctx context.Context, reqs []WriteRequest) ([]WriteResult, error) {
+	if len(reqs) == 0 {
+		return nil, fmt.Errorf("%w: no requests", ErrWriteFailed)
+	}
+
+	prepared := make([]*preparedWrite, 0, len(reqs))
+	for _, req := range reqs {
+		p, err := w.prepareWrite(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		prepared = append(prepared, p)
+	}
+
+	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return nil, fmt.Errorf("%w: begin tx: %v", ErrDatabaseUnavailable, err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	results := make([]WriteResult, 0, len(prepared))
+	written := make([]string, 0, len(prepared))
+	rollbackFiles := func() {
+		for _, path := range written {
+			_ = os.Remove(path)
+		}
+	}
+
+	for _, p := range prepared {
+		res, err := w.commitInTx(ctx, tx, p)
+		if err != nil {
+			rollbackFiles()
+			return nil, err
+		}
+		written = append(written, p.req.Path)
+		results = append(results, res)
+	}
+
+	if err := tx.Commit(); err != nil {
+		rollbackFiles()
+		return nil, fmt.Errorf("%w: commit: %v", ErrDatabaseUnavailable, err)
+	}
+	committed = true
+
+	return results, nil
+}
+
+func (w *Writer) Write(ctx context.Context, req WriteRequest) (WriteResult, error) {
+	prepared, err := w.prepareWrite(ctx, req)
+	if err != nil {
+		return WriteResult{}, err
+	}
+
+	// --- 4. BEGIN IMMEDIATE ---
+	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return WriteResult{}, fmt.Errorf("%w: begin tx: %v", ErrDatabaseUnavailable, err)
+	}
+	// rollback is a no-op after Commit; safe to defer unconditionally.
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	res, err := w.commitInTx(ctx, tx, prepared)
+	if err != nil {
+		return WriteResult{}, err
+	}
+
+	// --- 8. COMMIT ---
+	if err := tx.Commit(); err != nil {
+		_ = os.Remove(prepared.req.Path)
+		return WriteResult{}, fmt.Errorf("%w: commit: %v", ErrDatabaseUnavailable, err)
+	}
+	committed = true
+
+	return res, nil
 }
 
 // writeMarkdownAtomic writes content to path via the standard tmp+rename

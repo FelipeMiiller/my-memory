@@ -34,6 +34,11 @@ type CortexChatProposal struct {
 	Summary     string   `json:"summary"`
 	Body        string   `json:"body"`
 	Status      string   `json:"status"`
+	// Source é a URL de origem da captura e CapturedAt é o instante da
+	// captura. Ambos vão para o frontmatter da anotação, e não para o corpo
+	// (ADR-075 D-4): o corpo fica limpo para o conteúdo.
+	Source     string `json:"source,omitempty"`
+	CapturedAt string `json:"captured_at,omitempty"`
 }
 
 type parsedPageContext struct {
@@ -490,10 +495,14 @@ func (h *HTTPServer) buildCortexProposal(message string, pageMeta parsedPageCont
 
 	summary := firstNonEmpty(pageMeta.Title, truncateTitle(message, 120))
 	var bodyBuf strings.Builder
-	if pageMeta.URL != "" {
-		label := firstNonEmpty(pageMeta.Title, pageMeta.URL)
-		fmt.Fprintf(&bodyBuf, "Fonte: [%s](%s)\n\n", label, pageMeta.URL)
-	}
+	// A origem da captura NÃO vai para o corpo: ela é metadado e vive no
+	// frontmatter (`source`), para que o corpo da anotação fique limpo
+	// (ADR-075 D-4).
+	//
+	// O mesmo vale para o transcript das tools: ele já aparece no chat como
+	// card de tool call e, se fosse para o corpo, a anotação nasceria com
+	// ruído de máquina (avisos de staleness, RRF, listas de resultado) no
+	// lugar do conteúdo capturado.
 	if strings.TrimSpace(llmReply) != "" {
 		bodyBuf.WriteString(strings.TrimSpace(llmReply))
 		bodyBuf.WriteString("\n\n")
@@ -502,11 +511,6 @@ func (h *HTTPServer) buildCortexProposal(message string, pageMeta parsedPageCont
 		bodyBuf.WriteString(truncateTitle(pageMeta.Content, 1500))
 	} else if strings.TrimSpace(llmReply) == "" {
 		bodyBuf.WriteString(strings.TrimSpace(message))
-	}
-	for _, tc := range toolCalls {
-		if tc.Status == "done" && tc.ResultSummary != "" {
-			fmt.Fprintf(&bodyBuf, "\n\n### Contexto MCP (%s)\n%s", tc.Tool, truncateTitle(tc.ResultSummary, 400))
-		}
 	}
 
 	return CortexChatProposal{
@@ -519,6 +523,8 @@ func (h *HTTPServer) buildCortexProposal(message string, pageMeta parsedPageCont
 		Summary:     summary,
 		Body:        strings.TrimSpace(bodyBuf.String()),
 		Status:      "pending_review",
+		Source:      pageMeta.URL,
+		CapturedAt:  time.Now().UTC().Format(time.RFC3339),
 	}
 }
 

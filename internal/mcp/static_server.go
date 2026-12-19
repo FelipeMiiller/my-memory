@@ -3,6 +3,7 @@ package mcp
 import (
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +16,8 @@ import (
 //
 // A raiz tem duas subáreas:
 //
-//	app/   — o build estático da viewer (viewer/dist copiado para cá)
+// app/   — o build estático da PWA (viewer/dist-pwa copiado para cá)
+//
 //	graph/ — os artefatos de grafo gerados por memory_visualize_graph
 const ServedRootDir = ".mymemory/www"
 
@@ -26,7 +28,7 @@ const graphRoutePrefix = "graph"
 
 // viewerNotBuiltMessage é a degradação da ADR-059 D-6: sem build da viewer, a
 // resposta diz isso em texto puro, em vez de 404 para cada arquivo.
-const viewerNotBuiltMessage = "viewer nao compilado: rode `npm run build` em `viewer/`"
+const viewerNotBuiltMessage = "viewer nao compilado: rode `npm run build:pwa` em `viewer/`"
 
 // graphArtifactNotFoundMessage é a resposta da rota reservada de artefatos.
 const graphArtifactNotFoundMessage = "artefato de grafo nao encontrado"
@@ -241,6 +243,15 @@ func (s *StaticHandler) serveFile(w http.ResponseWriter, r *http.Request, path s
 	if err != nil || info.IsDir() {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
+	}
+
+	// O Go não conhece a extensão `.webmanifest`: `mime.TypeByExtension`
+	// devolve string vazia e o Chrome recusa a instalação do PWA sem
+	// `application/manifest+json` (ADR-074 §3).
+	if contentType := mime.TypeByExtension(filepath.Ext(path)); contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	} else if strings.EqualFold(filepath.Ext(path), ".webmanifest") {
+		w.Header().Set("Content-Type", "application/manifest+json")
 	}
 
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
