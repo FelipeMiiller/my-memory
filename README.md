@@ -201,9 +201,27 @@ Abra **http://127.0.0.1:38400/**.
 | :--- | :--- | :--- |
 | **Overview** | Prontidão do servidor e Health Score do grafo, com dead links, órfãs e self-loops | `GET /health`, `memory_doctor` |
 | **Grafo** | Hubs por grau e por PageRank, comunidades detectadas por LPA com modularidade, e conexões latentes | `memory_get_hubs`, `memory_get_clusters`, `memory_get_insights` |
-| **Notas** | Lista indexada com filtro, estrutura de títulos, metadados de arquivo e **leitura da nota com `[[wikilinks]]` navegáveis** | `memory_list_files`, `memory_read_note`, `memory_note_outline`, `memory_file_metadata` |
+| **Notas** | Lista indexada com filtro, estrutura de títulos, metadados de arquivo e **leitura da nota com `[[wikilinks]]` navegáveis**. Editor Markdown com **importação** (arrastar-e-soltar ou picker de arquivo/pasta) e **exportação** (nota aberta e multi-seleção) | `memory_list_files`, `memory_read_note`, `memory_note_outline`, `memory_file_metadata`, `memory_write_note` (modo lote `notes[]`) |
 | **Drift** | Documentação defasada, código sem cobertura, blast radius e caminho entre dois nós | `memory_get_drift`, `memory_get_impact`, `memory_find_path` |
 | **Código** | Símbolos de um repositório e seus vizinhos estruturais, com o **tipo da aresta** (`calls`, `imports`, `inherits`, `uses_type`, `references`) e o **ponto de chamada** | `memory_code_search`, `memory_code_neighbors` |
+
+### 📥 Importação e exportação de arquivo (ADR-076)
+
+A rota `/notes` da PWA é **portátil**: material de fora entra e o Cérebro sai.
+
+| Operação | Como |
+| :--- | :--- |
+| **Importar arquivo** | Arraste um arquivo sobre a área de drop **ou** use **Selecionar arquivos**. Formatos: `.md`, `.txt`, `.canvas` (JSON Canvas 1.0) e `.json` (nota do Obsidian). |
+| **Importar pasta** | Arraste um diretório **ou** use **Selecionar pasta**. A **árvore de pastas é recriada** no vault. |
+| **Destino** | A pasta da nota aberta; sem nota aberta, a raiz do cofre (`notes/`). |
+| **Conflito de nome** | O diálogo pergunta **por arquivo**: *sobrescrever* · *renomear* (`arquivo-importado.md`) · *pular*. **Nunca** há sobrescrita silenciosa. |
+| **Exportar** | **Exportar** baixa a nota aberta; **Exportar selecionados** baixa cada nota selecionada, com o nome derivado do caminho (`docs/adr/075-x.md` → `docs-adr-075-x.md`). |
+
+A escrita passa pelo caminho sancionado: `memory_write_note` em **modo lote**
+(`notes[]`), uma transação, com indexação automática — a nota importada entra no
+grafo como qualquer outra. O `.txt` recebe frontmatter canônico; o `.json` do
+Obsidian preserva o frontmatter de origem; o `.canvas` é validado contra o
+schema JSON Canvas 1.0 e vinculado ao grafo.
 
 O botão **Abrir grafo interativo** em cada visão invoca `memory_visualize_graph`
 e abre a URL servida do artefato — a mesma que o agente recebe. Consulte [`viewer/README.md`](viewer/README.md) para a documentação técnica detalhada da SPA.
@@ -280,7 +298,7 @@ Quando executado como servidor MCP (`mem mcp`), o My-Memory disponibiliza 26 fer
 - `memory_get_tag` *(ADR-055)*: Consulta uma tag e devolve a contagem e a lista das notas que a carregam — casa a tag **e as descendentes**, como o `tag:` do Obsidian.
 - `memory_reconcile`: Reconciliação do vault com o índice PostgreSQL sem reindexar — remove só documentos cujo arquivo sumiu do disco (`dry_run` por padrão, aborta se o vault não existir ou se a varredura do disco retornar 0 arquivos).
 - `memory_get_drift`: Auditoria de desvio semântico e divergência entre código e documentação.
-- `memory_write_note` *(ADR-018, ADR-044)*: Criação de notas atômicas estruturadas com sincronização e indexação instantâneas. Suporta controle de concorrência otimista (`if_match`) rejeitando divergências com 409 Conflict e outbox transacional de eventos (`memory.committed` / `conflict.detected`).
+- `memory_write_note` *(ADR-018, ADR-044)*: Criação de notas atômicas estruturadas com sincronização e indexação instantâneas. Suporta controle de concorrência otimista (`if_match`) rejeitando divergências com 409 Conflict e outbox transacional de eventos (`memory.committed` / `conflict.detected`). Também aceita o **modo lote** (`notes[]`) da ADR-076: N notas gravadas em **uma única transação** pelo writer transacional, com `.canvas` validado contra o schema JSON Canvas 1.0 e vinculado ao grafo.
 - `memory_append_section` *(ADR-018, ADR-044)*: Adição atômica de seções a notas existentes com auto-linking, suporte a `if_match` e outbox transacional.
 - `memory_compile_note`: Síntese de fragmentos recuperados (*Compile-not-Retrieve*) para economia de contexto.
 - `memory_pack_context`: Empacotamento de orçamento de contexto de tokens (Tier L0/L1/L2) com subgrafos Mermaid.
@@ -342,8 +360,37 @@ go test -count=1 ./...
 go test -v -cover ./internal/turboquant/... ./internal/graph/... ./internal/parser/...
 ```
 
-A viewer tem gate próprio: `npm run typecheck && npm run test && npm run build` em
-`viewer/`, com orçamento de **160 kB gzip** para o bundle (job `frontend` do CI).
+A viewer tem **duas superfícies**, com bundles separados (ADR-074 §1):
+
+| Superfície | Comando de build | Bundle | Rotas |
+| :--- | :--- | :--- | :--- |
+| **PWA** — editor Markdown, grafo do Cérebro, Code Graph, Drift | `npm --prefix viewer run build:pwa` | `viewer/dist-pwa/` | `/`, `/cortex`, `/notes`, `/graph`, `/code`, `/drift` |
+| **Plugin Chrome (MV3)** — captura de sites + chat com IA | `npm --prefix viewer run build:plugin` | `viewer/dist/` | `/cortex` |
+
+O `make viewer` publica a PWA em `.mymemory/www/app/`; o `make viewer-plugin` gera o pacote da extensão.
+
+### Importação e exportação de arquivos (ADR-076)
+
+A rota `/notes` da PWA tem **arrastar-e-soltar** para importar material externo
+e **exportação** para levar notas para fora do Cérebro:
+
+| Ação | Como funciona | Formatos |
+| :--- | :--- | :--- |
+| **Importar** | Arraste arquivos ou uma pasta inteira sobre o editor. Arquivo solto cai na **pasta da nota selecionada** (raiz do cofre sem seleção); pasta arrastada **recria a árvore** de pastas. | `.md`, `.txt`, `.canvas`, `.json` (nota do Obsidian) |
+| **Exportar** | Botão **Exportar** no cabeçalho do editor baixa a nota aberta; **Exportar selecionados** baixa as notas marcadas na lista. | `.md` |
+
+- **Conflito de nome** (mesma pasta, nome existente): a UI pergunta **por
+  arquivo** — *sobrescrever*, *renomear* (`arquivo-importado.md`,
+  `arquivo-importado-2.md`, …) ou *pular*. Os arquivos sem conflito são
+  importados sem interrupção.
+- A gravação é **sempre** pelo caminho sancionado (`memory_write_note` no
+  `repo_central`), em lote e em uma única transação — nunca escrita direta
+  em disco pelo browser, nunca em repositório de código (ADR-069).
+- O `.canvas` é validado contra o schema **JSON Canvas 1.0** antes de ser
+  gravado, e os arquivos que ele referencia são vinculados ao grafo.
+
+A viewer tem gate próprio: `npm run typecheck && npm run test && npm run build:pwa && npm run build:plugin` em
+`viewer/`, com orçamento de gzip **por superfície**: **160 kB** para o plugin e **172 kB** para a PWA (job `frontend` do CI).
 
 ---
 

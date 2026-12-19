@@ -107,11 +107,18 @@ cd viewer
 # 1. Instalar dependências (primeira vez ou após atualizar package.json)
 npm install
 
-# 2. Compilar a extensão para produção em viewer/dist/
-npm run build
+# 2. Compilar a extensão MV3 para produção em viewer/dist/
+npm run build:plugin
 ```
 
 Isso gera a pasta pronta **`viewer/dist/`** contendo `manifest.json`, `background.js`, `content-script.js`, `index.html` e `assets/`.
+
+> [!important]
+> **O plugin e a PWA são artefatos separados** (ADR-074 §1). O plugin expõe
+> **apenas** `/cortex` (captura de sites + chat); a PWA — o editor Markdown, o
+> grafo do Cérebro, o Code Graph e o Drift — é compilada à parte, em
+> `viewer/dist-pwa/`. A flag de build `VITE_SURFACE` decide qual dos dois é
+> produzido.
 
 *(Opcional)* Para gerar também um pacote `.zip` portátil na pasta `dist/` da raiz do repositório:
 
@@ -137,7 +144,7 @@ mkdir -p dist && (cd viewer/dist && zip -r ../../dist/my-memory-cortex-extension
    ```
    *(No Linux/WSL2, execute `mem mcp --port 8080`; veja detalhes de rede espelhada em [`../docs/CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md`](../docs/CHROME_EXTENSION_FILESYSTEM_AND_WSL_GUIDE.md).)*
 5. Clique no ícone **My-Memory | Cortex** na barra de extensões do Chrome para abrir o Side Panel e confirme que o cabeçalho exibe **`MCP Online`**.
-6. **Ao atualizar o código**: rode `npm run build` novamente em `viewer/` e clique no ícone de **Recarregar** (`↻`) no card da extensão em `chrome://extensions/`.
+6. **Ao atualizar o código**: rode `npm run build:plugin` novamente em `viewer/` e clique no ícone de **Recarregar** (`↻`) no card da extensão em `chrome://extensions/`.
 
 ---
 
@@ -145,15 +152,17 @@ mkdir -p dist && (cd viewer/dist && zip -r ../../dist/my-memory-cortex-extension
 
 No diretório `viewer/`:
 
-* **`npm run dev`**: Inicia o Vite em modo desenvolvimento com HMR.
-* **`npm run build`**: Executa a checagem de tipos (`tsc -b`) e compila a SPA e a extensão MV3 para produção na pasta `dist/`.
+* **`npm run dev`**: Inicia o Vite em modo desenvolvimento com HMR (PWA).
+* **`npm run build`**: Alias de `build:pwa` — checagem de tipos (`tsc -b`) e build da PWA em `dist-pwa/`.
+* **`npm run build:pwa`**: Compila a **PWA** (superfície completa) em `viewer/dist-pwa/`.
+* **`npm run build:plugin`**: Compila o **plugin Chrome MV3** (captura + chat) em `viewer/dist/`.
 * **`npm run typecheck`**: Valida a tipagem estrita com `tsc --noEmit`.
 * **`npm run test`**: Executa a suíte de testes unitários no Vitest.
 * **`npm run test:watch`**: Executa os testes no modo observador interativo.
-* **`npm run test:e2e`**: Executa a suíte Playwright carregando a extensão em `viewer/dist/` contra o servidor MCP ativo em `http://localhost:8080`.
+* **`npm run test:e2e`**: Executa a suíte Playwright — o plugin em `viewer/dist/` (`e2e/app.spec.ts`) e a PWA servida pelo MCP (`e2e/pwa.spec.ts`) — contra o servidor MCP ativo em `http://localhost:8080`.
 * **`npm run lint`**: Roda o ESLint com as regras de hooks e refresh.
 * **`npm run format`**: Formata arquivos TypeScript e TSX com Prettier.
-* **`npm run preview`**: Inicia um servidor local para inspecionar o build de `dist/`.
+* **`npm run preview`**: Inicia um servidor local para inspecionar o build.
 
 ---
 

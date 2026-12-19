@@ -96,6 +96,17 @@ Decisões registradas no formato padronizado **MADR**:
 * **[`ADR-068`](adr/068-descontinuacao-de-html-no-go-e-centralizacao-no-react.md)** — Descontinuação de HTML no Go e Centralização da Visualização de Grafo na SPA React — *Aceito — Implementado* (remoção de templates Go e vis-network, visualizador Canvas 2D interativo nativo na rota `/graph` da SPA)
 * **[`ADR-069`](adr/069-imutabilidade-de-arquivos-pelo-mcp-caminhos-relativos-e-cerebro-no-github.md)** — Imutabilidade de Markdown pelo MCP, Resolução de Caminhos Relativos e Cérebro no GitHub — *Aceito — Implementado* (propostas de revisão no PostgreSQL, caminhos estritamente relativos ao repositório, renomeação oficial para Cérebro, Editor Markdown e sincronização GitHub estilo Obsidian Git)
 * **[`ADR-070`](adr/070-extensao-chrome-smart-capture-e-chat-jarvis.md)** — Conversão da Viewer em Extensão Chrome e Assistente Completo Jarvis com Smart Capture — *Aceito — Implementado* (evolução da base React/shadcn da viewer para Side Panel do Chrome, chat com Jarvis, Smart Capture semântica e ASR push-to-talk local)
+* **[`ADR-074`](adr/074-plugin-captura-pwa-ingestao-autenticacao-e-offline.md)** — Plugin de Captura e PWA de Ingestão como Superfícies Separadas, com Autenticação, OAuth e Leitura Offline — *Aceito — Slice 1 implementada* (dois bundles com a flag `VITE_SURFACE`: plugin MV3 em `viewer/dist/` só com `/cortex`, PWA instalável em `viewer/dist-pwa/` com as seis rotas; specs `.specs/features/plugin-pwa-split-{offline,auth,offline-reading,sync-curation}/`)
+* **[`ADR-075`](adr/075-anotacao-do-cerebro-persistida-no-banco-com-vinculo-opcional.md)** — Anotação do Cérebro como Conteúdo de Primeira Classe no Banco, com Vínculo Opcional a Documento — *Aceito — Implementado* (anotação sempre indexada no banco, campo opcional de vínculo a documento no card de proposta, proveniência no frontmatter, anotações fora da contagem de órfãos do `mem doctor`)
+
+### Duas superfícies da viewer (ADR-074 §1)
+
+| Superfície | Comando de build | Bundle | Rotas |
+| :--- | :--- | :--- | :--- |
+| **PWA** — editor Markdown, grafo do Cérebro, Code Graph, Drift | `npm --prefix viewer run build:pwa` | `viewer/dist-pwa/` | `/`, `/cortex`, `/notes`, `/graph`, `/code`, `/drift` |
+| **Plugin Chrome (MV3)** — captura de sites + chat com IA | `npm --prefix viewer run build:plugin` | `viewer/dist/` | `/cortex` |
+
+O `make viewer` publica a PWA em `.mymemory/www/app/`; o `make viewer-plugin` gera o pacote da extensão.
 
 ### Higiene do índice (PostgreSQL)
 

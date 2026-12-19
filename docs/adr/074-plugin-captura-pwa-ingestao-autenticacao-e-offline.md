@@ -1,6 +1,6 @@
 # ADR-074: Plugin de Captura e PWA de Ingestão como Superfícies Separadas, com Autenticação, OAuth e Leitura Offline
 
-* Status: proposed
+* Status: Aceito
 * Decisores: Felipe Miiller
 * Data: 2026-11-28
 * Requisito / Origem: [[docs/adr/069-imutabilidade-de-arquivos-pelo-mcp-caminhos-relativos-e-cerebro-no-github.md|ADR-069]], [[docs/adr/070-extensao-chrome-smart-capture-e-chat-jarvis.md|ADR-070]], [[docs/adr/071-agente-ia-navegador-cortex-chrome-extension-mcp-e-memoria.md|ADR-071]], [[docs/adr/073-persistencia-cortex-propostas-provedor-llm-e-caminhos-relativos.md|ADR-073]], [[docs/adr/021-servidor-mcp-com-transporte-http-sse.md|ADR-021]], [[docs/adr/050-threat-model-owasp-llm-top-10-aplicado-ao-mymemory.md|ADR-050]]
@@ -119,7 +119,7 @@ O `rename` de nota não existe. Como o nó do grafo tem identidade canônica por
 * **Negativas / Trade-offs**:
   - **D-2 é a decisão de maior risco**: o `mem.exe` exposto à internet tem acesso total ao disco, ao Git e ao Postgres do dono. A autenticação deixa de ser "recomendada" e passa a ser **pré-requisito de inicialização** quando o bind não é loopback. A mitigação por reverse proxy **não** substitui a auth no binário, porque o proxy é uma camada externa e o binário continua escutando.
   - O `appDataFolder` fica de fora do caminho principal: o Cérebro no Drive fica **visível** na interface do Drive (o usuário pediu "invisível", mas a invisibilidade custa compatibilidade com o Obsidian e sobrevive à desinstalação).
-  - A duplicação de bundles (plugin/PWA) implica dois artefatos de build e **o orçamento de 160 kB gzip-9 aplica-se a ambos** — o `vite-plugin-pwa` acrescenta peso ao bundle da PWA e pode pressionar o teto (hoje em 163.314 B de 163.840 B).
+  - A duplicação de bundles (plugin/PWA) implica dois artefatos de build e **orçamentos de gzip-9 próprios**: **160 kB (163.840 B) para o plugin** e **172 kB (176.128 B) para a PWA**. A medição que motivou a distinção: o plugin carrega apenas `/cortex` e mede **133.276 B**, enquanto a PWA carrega as seis rotas — incluindo o renderizador `@tanstack/markdown`, que sozinho custa **8.373 B** e existe só nela — e mede **164.284 B**. Um teto único de 160 kB deixaria a PWA com folga negativa.
   - Service worker exige HTTPS: a exposição online precisa de TLS, e o `connect-src` da CSP precisa ser alargado explicitamente para a origem do backend.
   - O `mem note rename` toca a identidade canônica do grafo (ADR-066) e precisa de transação atômica no índice.
   - Um segundo tenant no mesmo `mem.exe` exigiria `repo_id` na sessão e revisão de escopo das tools MCP — hoje o `default_repo` é global. A ADR-074 **não** decide multi-tenant: o uso previsto é pessoal (um dono, vários repositórios).
@@ -128,5 +128,21 @@ O `rename` de nota não existe. Como o nó do grafo tem identidade canônica por
 
 ## Seguimento
 
-* Spec de execução: `.specs/features/plugin-pwa-split-offline/` (Specify → Design → Tasks → Execute), cobrindo: T1 superfície dupla, T2 auth no transporte, T3 allowlist de `Origin` + rate limit, T4 manifest + service worker + Content-Type, T5 `GET /api/cortex/notes/content`, T6 `persistQueryClient`, T7 outbox de escrita offline, T8 sessão → nota, T9 `mem note rename`, T10 adapter de sync do Drive, T11 Prompt API no plugin.
-* ADRs relacionadas a revisar no mesmo ciclo: ADR-059 (inventário de controles — a linha "Autenticação ❌" passa a "✅"), ADR-050 (vetor de transporte), ADR-046 (adapter de sync opcional).
+A execução é fatiada em **slices** na spec `.specs/features/plugin-pwa-split-offline/`. Cada slice é executada e validada por inteiro antes da seguinte; as slices podem ser adiadas sem quebrar as anteriores.
+
+| Slice | Escopo | Spec | Pré-requisito |
+| :--- | :--- | :--- | :--- |
+| **Slice 1 — Separação** | Superfície dupla (`VITE_SURFACE`), dois bundles, PWA instalável (`manifest.webmanifest` + service worker), fluxo de anotação com vínculo opcional | `.specs/features/plugin-pwa-split-offline/` | — |
+| **Slice 2 — Autenticação** | Token no transporte HTTP (flag > env > config), comparação em tempo constante, allowlist de `Origin`, rate limit, fail-closed em bind não-loopback | `.specs/features/plugin-pwa-split-auth/` | Slice 1 (o PWA precisa do token antes de ser exposto) |
+| **Slice 3 — Offline** | `GET /api/cortex/notes/content` cacheável, `persistQueryClient` (IndexedDB), outbox de escrita idempotente | `.specs/features/plugin-pwa-split-offline-reading/` | Slice 2 |
+| **Slice 4 — Sync e Curadoria** | Adapter de sync do Google Drive, `mem note rename` com reescrita de wikilinks, Prompt API no plugin, sessão → nota | `.specs/features/plugin-pwa-split-sync-curation/` | Slice 3 |
+
+> [!note]
+> Cada slice tem a **sua própria** spec e o **seu próprio** `tasks.md`, com numeração de tarefas independente. A numeração global T1–T11 desta ADR foi substituída pelas slices: uma numeração única atravessando quatro specs seria ambígua e não verificável por máquina.
+
+> [!warning]
+> **A Slice 2 é pré-requisito de qualquer exposição do `mem.exe` à internet.** O inventário de controles da [[docs/adr/059-spa-react-vite-em-viewer-servida-pelo-mcp.md|ADR-059]] registra "Autenticação ❌ nenhuma" e a allowlist de `Origin` ausente; enquanto a Slice 2 não existir, o binário **não deve** ser exposto fora de loopback. A Slice 1 mantém as duas superfícies em `localhost`, o que é compatível com o estado atual.
+
+O conceito de **anotação** (persistência no banco, vínculo opcional a documento, proveniência no frontmatter) foi decidido à parte na [[docs/adr/075-anotacao-do-cerebro-persistida-no-banco-com-vinculo-opcional.md|ADR-075]].
+
+* ADRs relacionadas a revisar no mesmo ciclo: ADR-059 (inventário de controles — a linha "Autenticação ❌" passa a "✅" na Slice 2), ADR-050 (vetor de transporte), ADR-046 (adapter de sync opcional), ADR-075 (anotação).

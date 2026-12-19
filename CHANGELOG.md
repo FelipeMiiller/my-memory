@@ -9,6 +9,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Importação e exportação de arquivos no PWA, com arrastar e soltar (ADR-076, Slice 5)**:
+  a rota `/notes` da PWA passa a ser uma porta de entrada e de saída de
+  material do Cérebro:
+  - **Arrastar e soltar** (`viewer/src/components/file-dropzone.tsx`): arquivo
+    solto cai na pasta da nota selecionada; **pasta inteira arrastada recria a
+    árvore** de pastas no vault. A recursão detecta **ciclo de link simbólico**
+    e interrompe a descida; formato não suportado é **ignorado** dentro de
+    pasta e **rejeitado com mensagem explícita** quando solto.
+    Quando o browser expõe `webkitGetAsEntry` mas devolve `null` para o
+    item, o arquivo é **recuperado de `dataTransfer.files`** — antes ele era
+    descartado em silêncio e o drop não importava nada.
+  - **Picker de arquivo e de pasta** (`FilePicker`, mesmo componente): o
+    arrastar-e-soltar é impossível por teclado e por toque, então a
+    importação tem uma **alternativa acessível**, operável por teclado e
+    com rótulo acessível. Os dois gatilhos alimentam **a mesma** fila de
+    importação — um único caminho de código, dois gatilhos.
+  - **Conflito por arquivo** (`viewer/src/components/import-conflict-dialog.tsx`):
+    *sobrescrever / renomear / pular*, com a sequência `arquivo-importado.md`,
+    `arquivo-importado-2.md`, `arquivo-importado-3.md`. Os arquivos sem
+    conflito são importados sem interrupção.
+  - **Exportação** (`viewer/src/lib/note-export.ts`): botão **Exportar** no
+    cabeçalho do editor e **Exportar selecionados** na lista de documentos,
+    com nome derivado do caminho da nota (`docs/adr/075-x.md` →
+    `docs-adr-075-x.md`) e o conteúdo completo, frontmatter incluído.
+  - **Modos de origem**: `.md` (frontmatter de origem preservado), `.txt`
+    (frontmatter canônico `category`/`summary`/`tags`/`date` acrescentado),
+    `.json` (nota do Obsidian — detectada pelo par `content` + `frontmatter`,
+    rejeitada com mensagem explícita quando não é) e `.canvas` (JSON Canvas
+    1.0, validado contra o schema antes de ser gravado e vinculado ao grafo).
+  - **Escrita em lote pelo caminho sancionado**: `memory_write_note` ganha o
+    modo `notes[]`, que grava N notas em **uma única transação** pelo writer
+    transacional (`internal/writer/writer.go` → `WriteBatch`) e as indexa em
+    seguida. A guarda ADR-069 se aplica ao lote inteiro: escrever em
+    repositório de código não toca o disco e gera proposta de revisão por
+    nota. Nenhuma escrita direta em disco pelo browser.
+
+- **Separação da viewer em duas superfícies: plugin Chrome e PWA (ADR-074 §1, Slice 1)**:
+  a mesma base de código (`viewer/src`) agora produz **dois bundles**,
+  distinguidos pela flag de build `VITE_SURFACE`:
+  - **Plugin (MV3)** → `viewer/dist/` — expõe **apenas** `/cortex` (captura de
+    sites + chat com IA). Shell, barra de navegação, entry e roteador **próprios**
+    (`src/plugin-routes/`, `src/components/plugin-topbar.tsx`,
+    `src/plugin-main.tsx`, `src/plugin-router.tsx`).
+  - **PWA** → `viewer/dist-pwa/` — expõe `/`, `/cortex`, `/notes`, `/graph`,
+    `/code` e `/drift` (editor Markdown completo, grafo do Cérebro, Code Graph
+    e Drift).
+  Antes, um único bundle servia as três superfícies, e a única distinção era
+  um desvio de runtime (`window.location.protocol === "chrome-extension:"`)
+  que **não removia** as rotas do PWA do bundle do plugin. O plugin agora é
+  **31 kB gzip mais leve** (133.276 B contra 164.284 B da PWA, orçamento de
+  163.840 B). O gate `frontend` do CI passa a medir **os dois** bundles.
+
+- **PWA instalável com service worker (ADR-074 §3, Slice 1)**: `manifest.webmanifest`
+  (`display: standalone`, `start_url`, `scope`) e um service worker com
+  *precache* do shell, servido com `Content-Type: application/manifest+json`
+  — o Go não conhece a extensão `.webmanifest`, e sem o registro explícito o
+  Chrome recusa a instalação.
+
+- **Anotação do Cérebro persistida no banco, com vínculo opcional a documento
+  (ADR-075)**: o card de proposta do chat ganhou o campo **opcional**
+  "Vincular a um documento" (autocomplete por `GET /api/cortex/notes/wikilinks`).
+  Havendo vínculo, a gravação envia `relations` tipada `links_to` — o writer a
+  materializa como `[[rel:links_to:alvo]]`, de forma idempotente. Sem vínculo,
+  a anotação é gravada **assim mesmo**, avulsa. A proveniência (URL de origem e
+  instante da captura) migrou do corpo para o **frontmatter** (`source`,
+  `captured_at`), e o card passa a reportar o **status da indexação** devolvido
+  pela tool. Anotações em `notes/capturas/` passaram a ser *by-design* na
+  contagem de órfãos do `mem doctor`: capturar não degrada mais o Health Score
+  do Cérebro em até 30 pontos.
+
+### Changed
+
+- **`make viewer`** publica a **PWA** (`viewer/dist-pwa/`) em `.mymemory/www/app/`.
+  O novo alvo **`make viewer-plugin`** compila o pacote da extensão em
+  `viewer/dist/`. Comandos de build: `npm --prefix viewer run build:pwa` (PWA)
+  e `npm --prefix viewer run build:plugin` (plugin Chrome MV3).
+
 - **Memory Writer Atômico com Outbox e Concorrência Otimista (ADR-044)**:
   integração em produção dos pacotes `internal/writer`, `internal/writer/projection` e
   `internal/policy` via `internal/compiler` (`SyncEngine`), `internal/mcp`

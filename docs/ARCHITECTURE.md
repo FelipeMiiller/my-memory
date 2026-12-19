@@ -347,7 +347,7 @@ requisição HTTP
       │
       └── qualquer outro path  ────────────►  StaticHandler
                                                  │
-                                                 ├─ app/    build da viewer (viewer/dist)
+                                                 ├─ app/    build da PWA (viewer/dist-pwa)
                                                  └─ graph/  artefatos de memory_visualize_graph
                                                    em <repo>/.mymemory/www/
 ```
@@ -358,7 +358,7 @@ artefatos gerados não entram no grafo nem no índice. As duas subáreas são:
 
 | Subárea | Conteúdo | Rota |
 |---|---|---|
-| `app/` | build estático da SPA (`viewer/dist/`, publicado por `make viewer`) | `/` |
+| `app/` | build estático da PWA (`viewer/dist-pwa/`, publicado por `make viewer`) | `/` |
 | `graph/` | artefatos HTML do grafo gerados por `memory_visualize_graph` | `/graph/<arquivo>.html` |
 
 **Ordem de avaliação das rotas** (`internal/mcp/static_server.go`) — a ordem é

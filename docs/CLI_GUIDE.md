@@ -263,8 +263,16 @@ partir de uma raiz dedicada.
 
 | Subárea | Conteúdo | URL |
 |---|---|---|
-| `app/` | build estático da viewer (`viewer/dist/` copiado por `make viewer`) | `/` |
+| `app/` | build estático da **PWA** (`viewer/dist-pwa/` copiado por `make viewer`) | `/` |
 | `graph/` | artefatos HTML gerados por `memory_visualize_graph` | `/graph/<arquivo>.html` |
+
+> [!note]
+> **Duas superfícies, dois bundles** (ADR-074 §1). A raiz servida é a **PWA**
+> (editor Markdown, grafo, Code Graph, Drift) — `npm --prefix viewer run build:pwa`.
+> O **plugin Chrome (MV3)** é um artefato separado, com apenas a rota `/cortex`
+> (captura de sites + chat) — `npm --prefix viewer run build:plugin`, que gera
+> `viewer/dist/`. Para carregar a extensão: `chrome://extensions` → Modo do
+> desenvolvedor → *Carregar sem compactação* → pasta `viewer/dist`.
 
 A raiz **nunca** é a raiz do vault, e `.mymemory/` fica fora do escopo de
 indexação — os artefatos gerados não entram no grafo nem no índice.
