@@ -9,10 +9,14 @@ const BASE_CLS =
 
 const VARIANT_CLS: Record<ButtonVariant, string> = {
   default: "bg-primary text-primary-foreground hover:bg-primary/80",
+  // `text-foreground` é explícito: sem ele, os botões outlined/ghost
+  // herdam a cor do container — e no tema claro o container é claro, o que
+  // tornava o texto branco sobre branco (ilegível).
   outline:
-    "border-border bg-background hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+    "border-border bg-background text-foreground hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
   secondary: "bg-secondary text-secondary-foreground",
-  ghost: "hover:bg-muted hover:text-foreground dark:hover:bg-muted/50",
+  ghost:
+    "text-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50",
   destructive: "bg-destructive/10 text-destructive hover:bg-destructive/20",
   link: "text-primary underline-offset-4 hover:underline",
 }

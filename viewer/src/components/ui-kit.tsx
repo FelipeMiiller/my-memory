@@ -13,21 +13,26 @@ export function Panel({
   children: ReactNode
 }) {
   return (
-    <section className="rounded-xl border border-border bg-card text-card-foreground">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+    // `min-w-0` no section e no header: sem ele, um título longo ou uma
+    // fileira de tags força o painel a exceder a largura da viewport em
+    // telas estreitas, e o texto é cortado sem elipse.
+    <section className="min-w-0 rounded-xl border border-border bg-card text-card-foreground">
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold tracking-tight truncate">
+            {title}
+          </h2>
           {description ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground truncate">
               {description}
             </p>
           ) : null}
         </div>
         {actions ? (
-          <div className="flex items-center gap-2">{actions}</div>
+          <div className="flex shrink-0 items-center gap-2">{actions}</div>
         ) : null}
       </header>
-      <div className="px-4 py-3">{children}</div>
+      <div className="min-w-0 px-4 py-3">{children}</div>
     </section>
   )
 }

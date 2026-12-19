@@ -2,7 +2,10 @@
   "manifest_version": 3,
   "name": "My-Memory | Cortex",
   "version": "1.0.0",
-  "description": "Extensão do Google Chrome e Assistente Cognitivo do My-Memory para Navegação, Smart Capture e Gestão do Cérebro (Obsidian / PostgreSQL).",
+  "description": "Agente de captura do My-Memory: Smart Capture do HTML da aba ativa e chat com IA sobre o Cérebro. Extensão Chrome (Manifest V3).",
+  "icons": {
+    "128": "icon.svg"
+  },
   "permissions": [
     "sidePanel",
     "activeTab",

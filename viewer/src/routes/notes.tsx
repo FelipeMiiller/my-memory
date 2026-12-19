@@ -4,6 +4,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router"
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   Eye,
   FileText,
   Link2,
@@ -11,6 +12,7 @@ import {
   Plus,
   Save,
   Star,
+  Upload,
 } from "lucide-react"
 import { NoteMarkdown } from "@/components/note-markdown"
 import { ToolPayload } from "@/components/tool-payload"
@@ -25,6 +27,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
+import { FileDropzone, FilePicker } from "@/components/file-dropzone"
+import type { DropImport } from "@/components/file-dropzone"
+import {
+  ImportConflictDialog,
+} from "@/components/import-conflict-dialog"
+import type {
+  ConflictResolution,
+  ImportConflict,
+} from "@/components/import-conflict-dialog"
 import { formatBytes, formatUnixDate } from "@/lib/format"
 import { describeUnknownError } from "@/lib/errors"
 import {
@@ -33,6 +44,25 @@ import {
   applyMarkdownFormat,
   validateRelativeNotePath,
 } from "@/lib/note-editor"
+import {
+  ACCEPTED_EXTENSIONS,
+  buildCanonicalFrontmatter,
+  buildObsidianMarkdown,
+  parseObsidianEnvelope,
+  planImport,
+  plannedEntries,
+  rejectedEntries,
+  resolveBatchNotes,
+} from "@/lib/import-plan"
+import type {
+  ImportCandidate,
+  ImportFormat,
+} from "@/lib/import-plan"
+import {
+  deriveExportFileName,
+  prepareNotesExport,
+  summarizeExport,
+} from "@/lib/note-export"
 import { validateNotesSearch } from "@/lib/note-search"
 import {
   useFileMetadata,
@@ -40,6 +70,7 @@ import {
   useNoteOutline,
   useVaultFiles,
   useWriteNote,
+  useWriteNotesBatch,
 } from "@/lib/queries"
 import {
   useAddNoteTag,
@@ -60,6 +91,90 @@ type EditorViewMode = "read" | "split" | "edit"
 type NoteListFilter = "all" | "recent" | "favorites"
 type InspectorTab = "metadata" | "tags" | "backlinks"
 
+/**
+ * Uma nota pronta para gravação, com o conteúdo já convertido no formato
+ * final do vault.
+ */
+interface PreparedImportNote {
+  /** Caminho final no vault, relativo à raiz do repositório. */
+  path: string
+  /** Conteúdo final (Markdown com frontmatter, ou JSON Canvas cru). */
+  content: string
+  /** Formato detectado do arquivo de origem. */
+  format: ImportFormat
+  /** `true` quando o arquivo de origem já existe no destino. */
+  conflict: boolean
+}
+
+/** Lote de importação em andamento (ADR-076 D-1, D-3). */
+interface PendingImport {
+  /** Todas as entradas do plano, na ordem de processamento. */
+  entries: PreparedImportNote[]
+  /** Caminhos já ocupados no vault — usada para calcular o nome de renomeação. */
+  taken: string[]
+  /** Resoluções já decididas pelo usuário, por caminho. */
+  resolutions: Map<string, ConflictResolution>
+  /** Quantidade de arquivos ignorados na recursão de diretório. */
+  ignored: number
+}
+
+/**
+ * Converte um candidato do drop no conteúdo final que será gravado.
+ *
+ * O `.md` entra como está (o frontmatter de origem é mesclado pelo
+ * backend). O `.txt` recebe o frontmatter canônico do importador. O `.json`
+ * do Obsidian vira Markdown com o frontmatter de origem preservado. O
+ * `.canvas` é o JSON cru do mapa espacial.
+ */
+function prepareImportContent(
+  candidate: ImportCandidate,
+  format: ImportFormat
+): { content: string; format: ImportFormat } {
+  if (format === "canvas") {
+    return { content: candidate.content, format }
+  }
+  if (format === "json") {
+    const envelope = parseObsidianEnvelope(candidate.content)
+    if (!envelope) return { content: candidate.content, format }
+    return { content: buildObsidianMarkdown(envelope), format: "md" }
+  }
+  if (format === "txt") {
+    const summary = candidate.content.trim().split("\n")[0]?.slice(0, 160) ?? ""
+    const frontmatter = buildCanonicalFrontmatter({
+      category: "resource",
+      summary,
+      tags: ["importado"],
+      date: new Date().toISOString().slice(0, 10),
+    })
+    return { content: `${frontmatter}\n\n${candidate.content.trim()}`, format: "md" }
+  }
+  return { content: candidate.content, format: "md" }
+}
+
+/**
+ * Baixa um texto como arquivo no browser.
+ *
+ * Não há escrita direta em disco pelo browser no fluxo de *importação*
+ * (D-6): a exportação é o oposto — o conteúdo sai do vault para a máquina do
+ * usuário.
+ */
+function downloadTextFile(fileName: string, content: string): boolean {
+  try {
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = fileName
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+    URL.revokeObjectURL(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
 interface ParsedFrontmatter {
   title?: string
   category?: string
@@ -68,14 +183,16 @@ interface ParsedFrontmatter {
   raw: string
 }
 
-function parseFrontmatter(content: string): ParsedFrontmatter | null {
+export function parseFrontmatter(content: string): ParsedFrontmatter | null {
   const normalized = content.replace(/\r\n/g, "\n")
   if (!normalized.startsWith("---\n")) return null
   const endIdx = normalized.indexOf("\n---\n", 4)
   if (endIdx === -1) return null
   const raw = normalized.slice(4, endIdx)
   const result: ParsedFrontmatter = { tags: [], raw }
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n")
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
     const trimmed = line.trim()
     if (trimmed.startsWith("title:")) {
       result.title = trimmed.slice(6).trim().replace(/^["']|["']$/g, "")
@@ -84,11 +201,30 @@ function parseFrontmatter(content: string): ParsedFrontmatter | null {
     } else if (trimmed.startsWith("summary:")) {
       result.summary = trimmed.slice(8).trim().replace(/^["']|["']$/g, "")
     } else if (trimmed.startsWith("tags:")) {
-      const val = trimmed.slice(5).trim().replace(/^\[|\]$/g, "")
-      result.tags = val
-        .split(",")
-        .map((t) => t.trim().replace(/^["']|["']$/g, ""))
-        .filter(Boolean)
+      const inline = trimmed.slice(5).trim()
+      if (inline && inline !== "[]") {
+        // Forma inline: `tags: [a, b]`
+        result.tags = inline
+          .replace(/^\[|\]$/g, "")
+          .split(",")
+          .map((t) => t.trim().replace(/^["']|["']$/g, ""))
+          .filter(Boolean)
+        continue
+      }
+      // Forma de bloco: `tags:` seguido de `- item` indentado. É a forma
+      // que o backend escreve — sem ela, uma nota importada (ou gravada
+      // pelo writer) aparecia sem tags no inspetor.
+      const block: string[] = []
+      let cursor = index + 1
+      while (cursor < lines.length) {
+        const candidate = lines[cursor]
+        const candidateTrimmed = candidate.trim()
+        if (!candidateTrimmed.startsWith("- ")) break
+        block.push(candidateTrimmed.slice(2).trim().replace(/^["']|["']$/g, ""))
+        cursor += 1
+      }
+      result.tags = block.filter(Boolean)
+      index = cursor - 1
     }
   }
   return result
@@ -164,6 +300,7 @@ export function NotesRoute() {
   const isReadOnlyRepo = activeScope !== "central" && activeRepoId !== "repo_central"
 
   const files = useVaultFiles(extFilter, folderFilter)
+  const filesQuery = files
   const notesSummary = useNotesSummary(
     activeScope === "central" ? "repo_central" : activeRepoId,
     folderFilter
@@ -172,6 +309,20 @@ export function NotesRoute() {
   const outline = useNoteOutline(selectedPath)
   const metadata = useFileMetadata(selectedPath)
   const writeNoteMutation = useWriteNote()
+  const writeNotesBatchMutation = useWriteNotesBatch()
+
+  // Importação por arrastar-e-soltar (ADR-076 D-1)
+  const [importFeedback, setImportFeedback] = React.useState<string | null>(null)
+  const [importConflict, setImportConflict] = React.useState<ImportConflict | null>(
+    null
+  )
+  /** Lote pendente: candidatos + destino + resoluções já decididas. */
+  const [pendingImport, setPendingImport] = React.useState<PendingImport | null>(
+    null
+  )
+
+  // Exportação de notas (ADR-076 D-1)
+  const [selectedPaths, setSelectedPaths] = React.useState<string[]>([])
 
   // Estado do Editor Markdown
   const [viewMode, setViewMode] = React.useState<EditorViewMode>("split")
@@ -243,6 +394,291 @@ export function NotesRoute() {
     () => Math.max(1, draftContent.split("\n").length),
     [draftContent]
   )
+
+  /* ---------------------------------------------------------------------- */
+  /* Importação por arrastar-e-soltar (ADR-076 D-1, D-2, D-3)               */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Pasta de destino da importação: a pasta da nota selecionada no editor;
+   * sem seleção, a **raiz do cofre**.
+   */
+  const importDestinationFolder = React.useMemo(() => {
+    if (selectedPath === "") return ""
+    const slash = selectedPath.lastIndexOf("/")
+    return slash > 0 ? selectedPath.slice(0, slash) : ""
+  }, [selectedPath])
+
+  /** Caminhos já existentes no vault, para detectar conflito de nome. */
+  const existingVaultPaths = React.useMemo(
+    () => (files.data?.structured ?? []).map((doc) => doc.path),
+    [files.data?.structured]
+  )
+
+  /**
+   * Caminhos gravados nesta sessão.
+   *
+   * A lista do vault só é revalidada depois que o índice processa a escrita,
+   * o que é assíncrono. Sem esta memória local, um segundo drop do mesmo
+   * nome — feito logo após o primeiro — não veria o conflito e sobrescreveria
+   * o arquivo sem perguntar (D-3).
+   */
+  const [importedPaths, setImportedPaths] = React.useState<Set<string>>(
+    () => new Set<string>()
+  )
+
+  /**
+   * Caminhos com gravação **em andamento**.
+   *
+   * Sem isso, um segundo drop rápido do mesmo nome — antes de o primeiro
+   * terminar de gravar — não veria conflito e sobrescreveria o arquivo sem
+   * perguntar (D-3).
+   */
+  const [inFlightPaths, setInFlightPaths] = React.useState<Set<string>>(
+    () => new Set<string>()
+  )
+
+  const knownVaultPaths = React.useMemo(
+    () =>
+      new Set([...existingVaultPaths, ...importedPaths, ...inFlightPaths]),
+    [existingVaultPaths, importedPaths, inFlightPaths]
+  )
+
+  function handleDropImport(result: DropImport) {
+    if (isReadOnlyRepo) {
+      setImportFeedback(
+        "Importação bloqueada: escrita em repositório de código (ADR-069)."
+      )
+      return
+    }
+
+    // Uma nova importação descarta a resolução de conflito pendente: o
+    // diálogo anterior não pode ficar aberto sobre a mensagem nova, nem
+    // misturar o arquivo antigo com o novo.
+    setImportConflict(null)
+    setPendingImport(null)
+
+    const plan = planImport(result.candidates, {
+      destinationFolder: importDestinationFolder,
+    })
+    const rejected = rejectedEntries(plan)
+    if (rejected.length > 0) {
+      setImportFeedback(
+        `Importação barrada: ${rejected[0].reason} (${rejected.length} arquivo(s))`
+      )
+      return
+    }
+
+    if (result.candidates.length === 0) {
+      setImportFeedback(
+        result.ignored > 0
+          ? `Nenhum arquivo importável: ${result.ignored} arquivo(s) ignorado(s) por formato não suportado.`
+          : "Nenhum arquivo importável encontrado."
+      )
+      return
+    }
+
+    const entries: PreparedImportNote[] = plannedEntries(plan).map((entry) => {
+      const candidate = result.candidates.find(
+        (c) => c.relativePath === entry.sourcePath
+      )
+      const prepared = candidate
+        ? prepareImportContent(candidate, entry.format)
+        : { content: "", format: entry.format }
+      return {
+        path: entry.targetPath,
+        content: prepared.content,
+        format: prepared.format,
+        conflict: knownVaultPaths.has(entry.targetPath),
+      }
+    })
+
+    if (entries.length === 0) {
+      setImportFeedback("Nenhum arquivo importável encontrado.")
+      return
+    }
+
+    const pending: PendingImport = {
+      entries,
+      taken: [...knownVaultPaths],
+      resolutions: new Map(),
+      ignored: result.ignored,
+    }
+    setPendingImport(pending)
+
+    // Arquivos sem conflito entram direto; os conflitantes esperam a decisão.
+    const firstConflict = entries.find((entry) => entry.conflict)
+    if (!firstConflict) {
+      // Feedback imediato: a gravação no Postgres pode levar segundos, e o
+      // usuário precisa saber que o drop foi aceito (AC-01-08).
+      setImportFeedback(
+        `Importando ${entries.length} arquivo(s) no Cérebro…`
+      )
+      void runImport(pending)
+      return
+    }
+    setImportConflict({
+      path: firstConflict.path,
+      sourcePath: firstConflict.path,
+    })
+  }
+
+  /**
+   * Executa o lote de importação pelo caminho sancionado
+   * (`memory_write_note`, ADR-076 D-6).
+   */
+  async function runImport(pending: PendingImport) {
+    const notes = resolveBatchNotes(
+      pending.entries.map((entry) => ({
+        path: entry.path,
+        content: entry.content,
+        format: entry.format,
+        resolution: pending.resolutions.get(entry.path),
+      })),
+      pending.taken
+    )
+
+    if (notes.length === 0) {
+      setPendingImport(null)
+      setImportConflict(null)
+      setImportFeedback("Importação cancelada: todos os arquivos foram pulados.")
+      return
+    }
+
+    try {
+      // O feedback anterior é limpo: a mensagem precisa refletir **esta**
+      // execução, não a anterior.
+      setImportFeedback(
+        `Importando ${notes.length} arquivo(s) no Cérebro…`
+      )
+      // Os caminhos entram como "em voo" antes da gravação: um drop
+      // paralelo do mesmo nome tem de ver o conflito (D-3).
+      setInFlightPaths((previous) => {
+        const next = new Set(previous)
+        for (const note of notes) {
+          next.add(note.path)
+        }
+        return next
+      })
+      const result = await writeNotesBatchMutation.mutateAsync({
+        notes,
+        repository: "repo_central",
+      })
+      const written = result.structured?.written ?? notes.length
+      // Os caminhos gravados entram na memória local: um drop seguinte do
+      // mesmo nome tem de detectar o conflito mesmo antes de o índice
+      // revalidar a lista de documentos (D-3).
+      setImportedPaths((previous) => {
+        const next = new Set(previous)
+        for (const note of notes) {
+          next.add(note.path)
+        }
+        return next
+      })
+      // A lista de documentos é revalidada para que a nota importada
+      // apareça sem exigir recarregamento. A revalidação é assíncrona e
+      // pode demorar (Postgres remoto) — ela não pode bloquear a mensagem
+      // de retorno.
+      void filesQuery.refetch().catch(() => undefined)
+      const gravados = notes
+        .map((note) => note.path)
+        .slice(0, 3)
+        .join(", ")
+      const resto = notes.length > 3 ? ` (+${notes.length - 3})` : ""
+      setImportFeedback(
+        `Importação concluída: ${written} arquivo(s) gravado(s) no Cérebro — ${gravados}${resto}.` +
+          (pending.ignored > 0 ? ` ${pending.ignored} ignorado(s).` : "")
+      )
+    } catch (err: unknown) {
+      setImportFeedback(
+        `Erro ao importar: ${err instanceof Error ? err.message : String(err)}`
+      )
+    } finally {
+      // Os caminhos em voo migram para os já gravados — ou são liberados,
+      // se a gravação falhou.
+      setInFlightPaths((previous) => {
+        const next = new Set(previous)
+        for (const note of notes) {
+          next.delete(note.path)
+        }
+        return next
+      })
+      setPendingImport(null)
+      setImportConflict(null)
+    }
+  }
+
+  /** Aplica a escolha do usuário ao conflito exibido (D-3). */
+  function handleResolveConflict(resolution: ConflictResolution) {
+    if (!pendingImport || !importConflict) return
+    const resolutions = new Map(pendingImport.resolutions)
+    resolutions.set(importConflict.path, resolution)
+
+    const updated: PendingImport = { ...pendingImport, resolutions }
+
+    // Próximo conflito pendente, ou execução do lote.
+    const nextConflict = updated.entries.find(
+      (entry) => entry.conflict && !resolutions.has(entry.path)
+    )
+    if (nextConflict) {
+      setPendingImport(updated)
+      setImportConflict({ path: nextConflict.path, sourcePath: nextConflict.path })
+      return
+    }
+    setPendingImport(updated)
+    void runImport(updated)
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Exportação de notas (ADR-076 D-1)                                      */
+  /* ---------------------------------------------------------------------- */
+
+  /** Exporta a nota aberta no editor (AC-04-01..04). */
+  function handleExportCurrent() {
+    if (!selectedPath) return
+    const ok = downloadTextFile(
+      deriveExportFileName(selectedPath),
+      draftContent
+    )
+    setImportFeedback(
+      ok
+        ? `Nota exportada: ${deriveExportFileName(selectedPath)}`
+        : "Falha ao exportar a nota."
+    )
+  }
+
+  /** Exporta as notas selecionadas na lista (AC-05-01..03). */
+  function handleExportSelected() {
+    const paths = selectedPaths
+    if (paths.length === 0) {
+      setImportFeedback("Selecione ao menos uma nota para exportar.")
+      return
+    }
+    const documents = files.data?.structured ?? []
+    const notes = paths
+      .map((path) => documents.find((doc) => doc.path === path))
+      .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc))
+      .map((doc) => ({
+        path: doc.path,
+        content: doc.path === selectedPath ? draftContent : "",
+      }))
+
+    const exported = prepareNotesExport(notes)
+    const results = exported.map((note) => ({
+      ok: downloadTextFile(note.fileName, note.content),
+    }))
+    const summary = summarizeExport(results)
+    setSelectedPaths([])
+    setImportFeedback(
+      `Exportação concluída: ${summary.exported} nota(s) exportada(s), ${summary.failed} falha(s).`
+    )
+  }
+
+  function toggleSelectedPath(path: string) {
+    setSelectedPaths((prev) =>
+      prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]
+    )
+  }
 
   function toggleFavorite(path: string) {
     setFavorites((prev) => {
@@ -521,9 +957,12 @@ export function NotesRoute() {
   }, [noteTagsQuery.data?.tags, tagSearch])
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[16rem_1fr_17rem]">
+    // `min-w-0` nos painéis: sem ele, o conteúdo mais largo (títulos de nota,
+    // tags) força a coluna a exceder a viewport em telas estreitas, e o
+    // texto é cortado sem elipse.
+    <div className="grid min-w-0 gap-3 lg:grid-cols-[16rem_minmax(0,1fr)_17rem]">
       {/* PAINEL ESQUERDO: + Nova Nota, Filtros, Tags e Documentos */}
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         <Panel
           title="Cérebro & Notas"
           description={`${notesSummary.data?.total_notes ?? files.data?.structured?.length ?? 0} notas`}
@@ -557,7 +996,7 @@ export function NotesRoute() {
                   key={tab.id}
                   type="button"
                   onClick={() => setListFilter(tab.id)}
-                  className={`rounded px-2 py-1 font-medium transition-colors cursor-pointer ${
+                  className={`min-w-0 truncate rounded px-2 py-1 font-medium transition-colors cursor-pointer ${
                     listFilter === tab.id
                       ? "bg-background text-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -587,9 +1026,18 @@ export function NotesRoute() {
                   filteredDocuments.length === 0 ? (
                     <EmptyState message="Nenhuma nota encontrada." />
                   ) : (
-                    <ul className="max-h-72 space-y-1 overflow-auto pr-1">
+                    // `pb-2` evita que o último item da lista fique cortado
+                    // pela borda inferior do container com rolagem.
+                    <ul className="max-h-72 space-y-1 overflow-auto pr-1 pb-2">
                       {filteredDocuments.map((document) => (
                         <li key={document.id} className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={selectedPaths.includes(document.path)}
+                            onChange={() => toggleSelectedPath(document.path)}
+                            aria-label={`Selecionar ${document.path}`}
+                            className="h-3 w-3 shrink-0 accent-primary cursor-pointer"
+                          />
                           <button
                             type="button"
                             onClick={() => handleSelect(document.path)}
@@ -630,6 +1078,24 @@ export function NotesRoute() {
                 }
               </ToolPayload>
             )}
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-muted-foreground">
+              {selectedPaths.length} selecionada(s)
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={selectedPaths.length === 0}
+              onClick={handleExportSelected}
+              className="gap-1 h-7 text-xs"
+              title="Exportar as notas selecionadas como arquivos .md"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Exportar selecionados</span>
+            </Button>
           </div>
         </Panel>
 
@@ -754,6 +1220,18 @@ export function NotesRoute() {
               <Button
                 type="button"
                 size="sm"
+                disabled={!selectedPath || isReadOnlyRepo || writeNoteMutation.isPending}
+                onClick={handleExportCurrent}
+                className="gap-1 h-7 text-xs"
+                title="Exportar a nota aberta como arquivo .md"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Exportar</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
                 disabled={!selectedPath || !isDirty || isReadOnlyRepo || writeNoteMutation.isPending}
                 onClick={() => void handleSave()}
                 className="gap-1 h-7 text-xs"
@@ -762,6 +1240,54 @@ export function NotesRoute() {
                 <span>{writeNoteMutation.isPending ? "Salvando…" : "Salvar"}</span>
               </Button>
             </div>
+          </div>
+
+          {/* Área de arrastar-e-soltar (ADR-076 D-1) */}
+          <div className="border-b border-border bg-background px-3 py-2">
+            <FileDropzone
+              disabled={isReadOnlyRepo}
+              onImport={handleDropImport}
+              onError={(message) => setImportFeedback(message)}
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-xs text-muted-foreground">
+                <Upload className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Arrastar arquivos ou pastas para importar em{" "}
+                  <code className="font-mono">
+                    {importDestinationFolder || "notes"}
+                  </code>
+                </span>
+                <span className="text-[11px]">
+                  — aceitos:{" "}
+                  <code className="font-mono">
+                    {ACCEPTED_EXTENSIONS.join(", ")}
+                  </code>
+                </span>
+              </div>
+            </FileDropzone>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <FilePicker
+                disabled={isReadOnlyRepo}
+                onImport={handleDropImport}
+                onError={(message) => setImportFeedback(message)}
+                label="Selecionar arquivos"
+              />
+              <FilePicker
+                disabled={isReadOnlyRepo}
+                onImport={handleDropImport}
+                onError={(message) => setImportFeedback(message)}
+                label="Selecionar pasta"
+                directory
+              />
+            </div>
+            {importFeedback && (
+              <p
+                role="status"
+                className="mt-1 text-[11px] text-muted-foreground"
+              >
+                {importFeedback}
+              </p>
+            )}
           </div>
 
           {/* Toolbar Markdown sempre visível no modo edit/split */}
@@ -940,7 +1466,7 @@ export function NotesRoute() {
       </div>
 
       {/* PAINEL DIREITO: Abas [Metadados], [Tags] (+ Nova Tag), [Backlinks] */}
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         <Panel title="Inspetor da Nota" description="Metadados, Tags e Backlinks">
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-0.5 text-[11px] mb-3">
             {(
@@ -1148,6 +1674,25 @@ export function NotesRoute() {
           </div>
         </div>
       )}
+
+      {/* Diálogo de conflito de importação (ADR-076 D-3) */}
+      <ImportConflictDialog
+        conflict={importConflict}
+        pending={
+          pendingImport
+            ? pendingImport.entries.filter(
+                (entry) =>
+                  entry.conflict && !pendingImport.resolutions.has(entry.path)
+              ).length
+            : 0
+        }
+        onResolve={handleResolveConflict}
+        onCancel={() => {
+          setPendingImport(null)
+          setImportConflict(null)
+          setImportFeedback("Importação cancelada.")
+        }}
+      />
     </div>
   )
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { NotesRoute } from "./notes"
+import { NotesRoute, parseFrontmatter } from "./notes"
 import {
   MARKDOWN_TOOLBAR_ACTIONS,
   addTagToFrontmatter,
@@ -12,6 +12,7 @@ import { useViewerStore } from "@/store/viewer-store"
 
 const navigateMock = vi.fn()
 const writeNoteMutateAsyncMock = vi.fn()
+const writeNotesBatchMutateAsyncMock = vi.fn()
 const addNoteTagMutateAsyncMock = vi.fn()
 
 let mockBacklinks = [
@@ -88,6 +89,10 @@ vi.mock("@/lib/queries", () => ({
     isPending: false,
     mutateAsync: writeNoteMutateAsyncMock,
   }),
+  useWriteNotesBatch: () => ({
+    isPending: false,
+    mutateAsync: writeNotesBatchMutateAsyncMock,
+  }),
 }))
 
 vi.mock("@/lib/cortex-client", () => ({
@@ -161,6 +166,7 @@ describe("NotesRoute (Editor Markdown, Toolbar, Tags YAML, Wikilinks e Backlinks
   beforeEach(() => {
     navigateMock.mockReset()
     writeNoteMutateAsyncMock.mockReset()
+    writeNotesBatchMutateAsyncMock.mockReset()
     addNoteTagMutateAsyncMock.mockReset()
     mockBacklinks = [
       {
@@ -405,5 +411,358 @@ describe("NotesRoute (Editor Markdown, Toolbar, Tags YAML, Wikilinks e Backlinks
       expect(preview).not.toBeNull()
       expect(preview?.textContent).toContain("Título Split")
     })
+  })
+})
+
+describe("NotesRoute — Importação por arrastar-e-soltar (T5/T6, ADR-076)", () => {
+  beforeEach(() => {
+    navigateMock.mockReset()
+    writeNoteMutateAsyncMock.mockReset()
+    writeNotesBatchMutateAsyncMock.mockReset()
+    addNoteTagMutateAsyncMock.mockReset()
+    writeNotesBatchMutateAsyncMock.mockResolvedValue({
+      text: "ok",
+      structured: { written: 1, results: [] },
+    })
+    useViewerStore.setState({
+      activeRepoId: "repo_central",
+      activeScope: "central",
+      selectedPath: "",
+      extFilter: "",
+      folderFilter: "",
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  /** Monta um DataTransfer falso com um arquivo solto. */
+  function dropFile(name: string, content: string) {
+    return {
+      items: [],
+      files: [new File([content], name, { type: "text/plain" })],
+    } as unknown as DataTransfer
+  }
+
+  it("importa um arquivo solto na pasta da nota selecionada e reporta o caminho", async () => {
+    useViewerStore.setState({ selectedPath: "docs/adr/demo.md" })
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("nova.md", "# Nova"),
+    })
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const payload = writeNotesBatchMutateAsyncMock.mock.calls[0][0]
+    expect(payload.repository).toBe("repo_central")
+    expect(payload.notes[0].path).toBe("docs/adr/nova.md")
+    expect(payload.notes[0].content).toContain("# Nova")
+    expect(payload.notes[0].overwrite).toBe(false)
+  })
+
+  it("importa na raiz do cofre quando nenhuma nota está selecionada", async () => {
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("solta.md", "# Solta"),
+    })
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    // Sem nota aberta, o destino é a raiz do cofre — não a subpasta
+    // `notes/`. A raiz é o escopo real do vault.
+    expect(writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes[0].path).toBe(
+      "solta.md"
+    )
+  })
+
+  it("rejeita drop solto de formato não suportado com mensagem explícita", async () => {
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("foto.png", "bin"),
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText(/Extensão não suportada/)).toBeTruthy()
+    })
+    expect(writeNotesBatchMutateAsyncMock).not.toHaveBeenCalled()
+  })
+
+  it("pergunta o conflito por arquivo e importa o resto sem interrupção", async () => {
+    // `notes/demo.md` já existe no índice — importar `demo.md` conflita.
+    useViewerStore.setState({ selectedPath: "notes/existente.md" })
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: {
+        items: [],
+        files: [
+          new File(["# Demo"], "demo.md", { type: "text/plain" }),
+          new File(["# Livre"], "livre.md", { type: "text/plain" }),
+        ],
+      } as unknown as DataTransfer,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText("Conflito de Importação")).toBeTruthy()
+    })
+    expect(screen.getAllByText("notes/demo.md").length).toBeGreaterThan(0)
+    // Nada foi gravado enquanto o conflito não foi decidido.
+    expect(writeNotesBatchMutateAsyncMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Pular" }))
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const notes = writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes
+    // O conflitante foi pulado; o demais do lote foi importado.
+    expect(notes.map((n: { path: string }) => n.path)).toEqual([
+      "notes/livre.md",
+    ])
+  })
+
+  it("detecta o conflito quando o mesmo nome é importado de novo antes de a primeira gravação terminar", async () => {
+    // A gravação no Postgres leva segundos. Um segundo drop do mesmo nome
+    // nesse intervalo tem de ver o conflito — senão sobrescreveria o
+    // arquivo sem perguntar (D-3).
+    let release: (() => void) | undefined
+    writeNotesBatchMutateAsyncMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              structured: {
+                written: 1,
+                results: [
+                  { path: "notes/paralelo.md", title: "paralelo", format: "md", indexed: true },
+                ],
+              },
+            })
+        })
+    )
+
+    render(<NotesRoute />)
+    const zone = screen.getByTestId("file-dropzone")
+
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        items: [],
+        files: [new File(["# Parallel"], "paralelo.md", { type: "text/plain" })],
+      } as unknown as DataTransfer,
+    })
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+
+    // Segundo drop do MESMO nome, com a primeira gravação em andamento.
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        items: [],
+        files: [new File(["# Parallel 2"], "paralelo.md", { type: "text/plain" })],
+      } as unknown as DataTransfer,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText("Conflito de Importação")).toBeTruthy()
+    })
+    // O segundo drop não pode ter gravado nada por conta própria.
+    expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+
+    release?.()
+  })
+
+  it("sobrescreve o conflito quando o usuário escolhe Sobrescrever", async () => {
+    useViewerStore.setState({ selectedPath: "notes/existente.md" })
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("demo.md", "# Demo"),
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText("Conflito de Importação")).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Sobrescrever" }))
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const notes = writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes
+    expect(notes).toHaveLength(1)
+    expect(notes[0].path).toBe("notes/demo.md")
+    expect(notes[0].overwrite).toBe(true)
+  })
+
+  it("renomeia o conflito com o sufixo -importado", async () => {
+    useViewerStore.setState({ selectedPath: "notes/existente.md" })
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("demo.md", "# Demo"),
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText("Conflito de Importação")).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }))
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const notes = writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes
+    expect(notes[0].path).toBe("notes/demo-importado.md")
+    expect(notes[0].overwrite).toBe(false)
+  })
+
+  it("bloqueia a importação em repositório de código (ADR-069)", async () => {
+    useViewerStore.setState({
+      activeRepoId: "default_repo",
+      activeScope: "repo",
+      selectedPath: "",
+    })
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("nova.md", "# Nova"),
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText(/ADR-069/)).toBeTruthy()
+    })
+    expect(writeNotesBatchMutateAsyncMock).not.toHaveBeenCalled()
+  })
+
+  it("importa nota do Obsidian preservando o frontmatter de origem", async () => {
+    render(<NotesRoute />)
+
+    const obsidian = JSON.stringify({
+      content: "# Do Obsidian",
+      frontmatter: { title: "Obsidian", custom_key: 42 },
+    })
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("obsidian.json", obsidian),
+    })
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const note = writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes[0]
+    expect(note.path).toBe("obsidian.md")
+    expect(note.content).toContain("custom_key")
+    expect(note.content).toContain("# Do Obsidian")
+  })
+
+  it("importa .txt com o frontmatter canônico do importador", async () => {
+    render(<NotesRoute />)
+
+    fireEvent.drop(screen.getByTestId("file-dropzone"), {
+      dataTransfer: dropFile("texto.txt", "Primeira linha\nSegunda linha"),
+    })
+
+    await waitFor(() => {
+      expect(writeNotesBatchMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const note = writeNotesBatchMutateAsyncMock.mock.calls[0][0].notes[0]
+    expect(note.path).toBe("texto.md")
+    expect(note.content).toContain("category:")
+    expect(note.content).toContain("summary:")
+    expect(note.content).toContain("Primeira linha")
+  })
+})
+
+describe("parseFrontmatter (inspetor da nota)", () => {
+  it("lê as tags na forma de bloco, que é a que o backend escreve", () => {
+    const parsed = parseFrontmatter(
+      "---\ncategory: resource\nsummary: Nota de auditoria\ntags:\n  - auditoria\n  - vault\n---\n\n# Corpo\n"
+    )
+    expect(parsed?.tags).toEqual(["auditoria", "vault"])
+    expect(parsed?.category).toBe("resource")
+    expect(parsed?.summary).toBe("Nota de auditoria")
+  })
+
+  it("lê as tags na forma inline", () => {
+    const parsed = parseFrontmatter(
+      "---\ncategory: memory\ntags: [alpha, beta]\n---\n\ncorpo\n"
+    )
+    expect(parsed?.tags).toEqual(["alpha", "beta"])
+  })
+
+  it("não confunde uma chave que termina com 'tags:' com a lista de tags", () => {
+    const parsed = parseFrontmatter(
+      "---\ncategory: memory\nrelated_tags:\n  - nao-e-tag\n---\n\ncorpo\n"
+    )
+    expect(parsed?.tags).toEqual([])
+  })
+
+  it("devolve null quando não há frontmatter", () => {
+    expect(parseFrontmatter("sem frontmatter")).toBeNull()
+  })
+})
+
+describe("NotesRoute — Exportação (T7, ADR-076 D-1)", () => {
+  beforeEach(() => {
+    navigateMock.mockReset()
+    writeNoteMutateAsyncMock.mockReset()
+    writeNotesBatchMutateAsyncMock.mockReset()
+    addNoteTagMutateAsyncMock.mockReset()
+    useViewerStore.setState({
+      activeRepoId: "repo_central",
+      activeScope: "central",
+      selectedPath: "",
+      extFilter: "",
+      folderFilter: "",
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("exporta a nota aberta com o nome derivado do caminho", async () => {
+    const createObjectURL = vi.fn(() => "blob:mock")
+    const revokeObjectURL = vi.fn()
+    Object.assign(URL, { createObjectURL, revokeObjectURL })
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        expect(this.download).toBe("docs-adr-demo.md")
+      })
+
+    useViewerStore.setState({ selectedPath: "docs/adr/demo.md" })
+    render(<NotesRoute />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Exportar$/i }))
+
+    await waitFor(() => {
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+    })
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/Nota exportada/)).toBeTruthy()
+  })
+
+  it("exporta as notas selecionadas e reporta o resumo", async () => {
+    const createObjectURL = vi.fn(() => "blob:mock")
+    const revokeObjectURL = vi.fn()
+    Object.assign(URL, { createObjectURL, revokeObjectURL })
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+
+    render(<NotesRoute />)
+
+    fireEvent.click(screen.getByLabelText("Selecionar notes/demo.md"))
+    fireEvent.click(screen.getByRole("button", { name: /Exportar selecionados/i }))
+
+    await waitFor(() => {
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+    })
+    expect(screen.getByText(/1 nota\(s\) exportada\(s\)/)).toBeTruthy()
   })
 })

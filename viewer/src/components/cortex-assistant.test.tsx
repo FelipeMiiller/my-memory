@@ -11,6 +11,7 @@ const writeNoteMutateAsyncMock = vi.fn()
 
 let mockConfigAutonomy: AutonomyMode = "confirmation"
 let mockTasks: CortexTask[] = []
+let mockWikilinkSuggestions: Array<{ path: string; title: string; label: string }> = []
 
 vi.mock("@/lib/cortex-client", () => ({
   cortexChat: (...args: unknown[]) => cortexChatMock(...args),
@@ -43,6 +44,7 @@ vi.mock("@/lib/cortex-client", () => ({
       },
     ],
   }),
+  useWikilinks: () => ({ data: mockWikilinkSuggestions }),
 }))
 
 vi.mock("@/lib/queries", () => ({
@@ -53,6 +55,7 @@ describe("CortexAssistant (T18)", () => {
   beforeEach(() => {
     mockConfigAutonomy = "confirmation"
     mockTasks = []
+    mockWikilinkSuggestions = []
     cortexChatMock.mockReset()
     updateConfigMutateMock.mockReset()
     taskActionMutateMock.mockReset()
@@ -129,8 +132,111 @@ describe("CortexAssistant (T18)", () => {
     )
   })
 
-  it("exibe checklist de task.steps com Aprovar Passo e Rejeitar", () => {
-    mockTasks = [
+  it("salva a anotação avulsa sem `relations` e registra a proveniência no frontmatter (ADR-075)", async () => {
+    cortexChatMock.mockResolvedValue({
+      session_id: "sess_1",
+      message_id: "msg_1",
+      reply: "Anotação pronta.",
+      autonomy: "confirmation",
+      proposal: {
+        path: "notes/capturas/2026-12-04-artigo.md",
+        category: "memory",
+        tags: ["captura"],
+        summary: "Resumo da captura",
+        body: "Conteúdo capturado",
+        source: "https://exemplo.artigo/post",
+        captured_at: "2026-12-04T17:33:27Z",
+      },
+    })
+    writeNoteMutateAsyncMock.mockResolvedValue({
+      text: "## ✅ Nota Gravada\n- **Status da Indexação:** `created` (duração: 3ms)",
+    })
+
+    render(<CortexAssistant />)
+
+    fireEvent.change(screen.getByPlaceholderText("Digite sua mensagem..."), {
+      target: { value: "salve a captura" },
+    })
+    fireEvent.click(screen.getByTitle("Enviar"))
+
+    await waitFor(() => {
+      expect(screen.getByText("Proposta de Memória — ADR-069")).toBeTruthy()
+    })
+
+    // O campo de vínculo é opcional e começa vazio.
+    expect(screen.getByPlaceholderText("Buscar por título…")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: /Salvar no Cérebro/i }))
+
+    await waitFor(() => {
+      expect(writeNoteMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    const payload = writeNoteMutateAsyncMock.mock.calls[0][0]
+    expect(payload).not.toHaveProperty("relations")
+    expect(payload.content).toContain('source: "https://exemplo.artigo/post"')
+    expect(payload.content).toContain('captured_at: "2026-12-04T17:33:27Z"')
+    expect(payload.content).toContain("category: memory")
+
+    // O card reporta que a anotação entrou no banco.
+    await waitFor(() => {
+      expect(screen.getByText(/Indexada no banco/)).toBeTruthy()
+    })
+    expect(screen.getByText(/sem vínculo \(anotação avulsa\)/)).toBeTruthy()
+  })
+
+  it("vincula a anotação a um documento existente via `relations` (ADR-075)", async () => {
+    mockWikilinkSuggestions = [
+      { path: "docs/adr/074-plugin.md", title: "ADR-074", label: "ADR-074" },
+    ]
+    cortexChatMock.mockResolvedValue({
+      session_id: "sess_1",
+      message_id: "msg_1",
+      reply: "Anotação pronta.",
+      autonomy: "confirmation",
+      proposal: {
+        path: "notes/capturas/2026-12-04-vinculada.md",
+        category: "memory",
+        tags: ["captura"],
+        summary: "Resumo",
+        body: "Conteúdo",
+      },
+    })
+    writeNoteMutateAsyncMock.mockResolvedValue({ text: "ok" })
+
+    render(<CortexAssistant />)
+
+    fireEvent.change(screen.getByPlaceholderText("Digite sua mensagem..."), {
+      target: { value: "salve a captura" },
+    })
+    fireEvent.click(screen.getByTitle("Enviar"))
+
+    await waitFor(() => {
+      expect(screen.getByText("Proposta de Memória — ADR-069")).toBeTruthy()
+    })
+
+    const search = screen.getByPlaceholderText("Buscar por título…")
+    fireEvent.change(search, { target: { value: "ADR" } })
+    fireEvent.focus(search)
+
+    const option = await screen.findByText("ADR-074")
+    fireEvent.mouseDown(option)
+    fireEvent.click(option)
+
+    await waitFor(() => {
+      expect(screen.getByText("[[ADR-074]]")).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /Salvar no Cérebro/i }))
+
+    await waitFor(() => {
+      expect(writeNoteMutateAsyncMock).toHaveBeenCalledTimes(1)
+    })
+    expect(writeNoteMutateAsyncMock.mock.calls[0][0].relations).toEqual([
+      { target: "ADR-074", relation: "links_to" },
+    ])
+  })
+
+  it("exibe checklist de task.steps com Aprovar Passo e Rejeitar", () => {    mockTasks = [
       {
         id: "task_1",
         title: "Capturar documentação",

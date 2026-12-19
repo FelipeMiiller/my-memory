@@ -49,10 +49,18 @@ clean:
 viewer:
 	@echo "==> Instalando dependências da viewer..."
 	cd viewer && npm install --no-audit --no-fund
-	@echo "==> Compilando a viewer..."
-	cd viewer && npm run build
+	@echo "==> Compilando a PWA da viewer..."
+	cd viewer && npm run build:pwa
 	@echo "==> Publicando o build em .mymemory/www/app/..."
 	@rm -rf .mymemory/www/app
 	@mkdir -p .mymemory/www/app
-	@cp -R viewer/dist/. .mymemory/www/app/
-	@echo "==> Viewer publicada. Suba com 'mem mcp --port 38400' e abra http://127.0.0.1:38400/"
+	@cp -R viewer/dist-pwa/. .mymemory/www/app/
+	@echo "==> PWA publicada. Suba com 'mem mcp --port 38400' e abra http://127.0.0.1:38400/"
+
+## Compila o plugin Chrome (MV3) — Side Panel de captura + chat (ADR-074)
+viewer-plugin:
+	@echo "==> Instalando dependências da viewer..."
+	cd viewer && npm install --no-audit --no-fund
+	@echo "==> Compilando o plugin Chrome..."
+	cd viewer && npm run build:plugin
+	@echo "==> Plugin pronto em viewer/dist/ — carregue-o em chrome://extensions (modo desenvolvedor > 'Carregar sem compactação')"

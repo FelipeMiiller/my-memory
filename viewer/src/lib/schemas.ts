@@ -793,3 +793,24 @@ export const codeNeighborsSchema: MiniSchema<CodeNeighborsResponse> = z.object({
 export const writeNoteSchema: MiniSchema<unknown> = {
   safeParse: (data: unknown) => ({ success: true, data }),
 }
+
+/* -------------------------------------------------------------------------- */
+/* memory_write_note — modo lote (mcp.BatchWriteResponse)                     */
+/* -------------------------------------------------------------------------- */
+
+/** mcp.BatchWriteItem — desfecho de uma nota do lote. */
+export const batchWriteItemSchema = z.object({
+  path: z.string(),
+  title: z.string(),
+  format: z.string(),
+  sha256: z.optional(z.string()),
+  canvas_root_node_id: z.optional(z.string()),
+  canvas_files: z.optional(z.array(z.string())),
+  indexed: z.optional(z.boolean()),
+})
+
+/** mcp.BatchWriteResponse — {written, results[]} */
+export const batchWriteSchema = z.object({
+  written: z.number(),
+  results: z.array(batchWriteItemSchema),
+})

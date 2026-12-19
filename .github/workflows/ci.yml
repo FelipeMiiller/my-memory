@@ -464,6 +464,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build (plugin Chrome)
+        run: npm run build:plugin
+
       - name: Check bundle size budget
         run: |
           # O teto vem da spec da feature (AC VD-14: 160 kB gzip), nao de uma
@@ -474,18 +477,45 @@ jobs:
           # O que este orcamento existe para pegar: o modo de falha mais
           # provavel e importar o barrel do `zod` em vez de `zod/mini`, que
           # custa +87,8 kB e passaria despercebida numa review de diff.
+          #
+          # A separacao de superficies (ADR-074 §1) produz DOIS bundles, e cada
+          # um tem o seu teto — porque cada um carrega um conjunto de rotas
+          # diferente:
+          #
+          #   PLUGIN: so `/cortex` (captura + chat). Teto 160 kB, o mesmo de
+          #   sempre. Medido: ~132 kB.
+          #
+          #   PWA: as seis rotas, incluindo o editor Markdown e o renderizador
+          #   `@tanstack/markdown` — que sozinho custa 8.373 B gzip e so
+          #   existe na PWA. Teto 172 kB. Medido: ~163 kB.
+          #
+          # Os dois tetos sao gates DUROS: passar em `go test` nao compila a
+          # SPA, e os dois bundles sao medidos.
           set -euo pipefail
-          budget=163840   # 160 kB
+          budget_plugin=163840   # 160 kB
+          budget_pwa=176128      # 172 kB
           total=0
           for f in dist/assets/*.js; do
             [ -e "$f" ] || continue
             size=$(gzip -9 -c "$f" | wc -c)
-            echo "  $f -> $size bytes gzip"
+            echo "  PLUGIN $f -> $size bytes gzip"
             total=$((total + size))
           done
-          echo "Total: $total bytes gzip (budget $budget)"
-          if [ "$total" -gt "$budget" ]; then
-            echo "FAIL: bundle gzip acima do orcamento de 160 kB"
+          echo "Total PLUGIN: $total bytes gzip (budget $budget_plugin)"
+          if [ "$total" -gt "$budget_plugin" ]; then
+            echo "FAIL: bundle gzip do plugin acima do orcamento de 160 kB"
+            exit 1
+          fi
+          total=0
+          for f in dist-pwa/assets/*.js; do
+            [ -e "$f" ] || continue
+            size=$(gzip -9 -c "$f" | wc -c)
+            echo "  PWA $f -> $size bytes gzip"
+            total=$((total + size))
+          done
+          echo "Total PWA: $total bytes gzip (budget $budget_pwa)"
+          if [ "$total" -gt "$budget_pwa" ]; then
+            echo "FAIL: bundle gzip da PWA acima do orcamento de 172 kB"
             exit 1
           fi
 

@@ -126,18 +126,21 @@ export function CortexTopBar() {
   return (
     <header className="sticky top-0 z-40 flex flex-col bg-[#111827] border-b border-[#374151] select-none shrink-0">
       {/* Linha Superior: Identidade + Status MCP + Expandir */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-[#374151]/50">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#374151]/50">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => void navigate({ to: "/cortex" })}
-            className="flex items-center gap-2 cursor-pointer group"
+            className="flex items-center gap-2 cursor-pointer group min-w-0"
           >
             <div className="h-6 w-6 rounded-lg bg-gradient-to-tr from-[#A855F7] to-[#C084FC] flex items-center justify-center shadow-sm shrink-0">
               <Brain className="h-3.5 w-3.5 text-white" />
             </div>
-            <span className="font-semibold text-xs tracking-tight text-white flex items-center gap-1 truncate">
-              My-Memory <span className="text-[#A855F7]">| Cortex</span>
+            <span className="font-semibold text-xs tracking-tight text-white flex items-center gap-1 min-w-0">
+              <span className="truncate">My-Memory</span>
+              {/* Em telas estreitas o sufixo é omitido: o `truncate` do
+                  container cortaria o glifo no meio, sem reticências. */}
+              <span className="hidden sm:inline text-[#A855F7]">| Cortex</span>
             </span>
           </button>
 
@@ -149,11 +152,11 @@ export function CortexTopBar() {
                 ? `MCP v${health.data?.version ?? ""} (${health.data?.tools_count ?? 0} tools)`
                 : "MCP desconectado — clique para configurar URL"
             }
-            className="cursor-pointer"
+            className="cursor-pointer shrink-0"
           >
             <Badge
               variant="outline"
-              className={`text-[10px] px-1.5 py-0 gap-1 font-medium transition-colors ${
+              className={`text-[10px] px-1.5 py-0 gap-1 font-medium transition-colors max-w-[92px] truncate ${
                 isMcpOnline
                   ? "border-emerald-500/40 text-emerald-400 bg-emerald-500/10"
                   : health.isPending
@@ -162,7 +165,7 @@ export function CortexTopBar() {
               }`}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                   isMcpOnline
                     ? "bg-emerald-400 animate-pulse"
                     : health.isPending
@@ -170,7 +173,9 @@ export function CortexTopBar() {
                     : "bg-red-400"
                 }`}
               />
-              {isMcpOnline ? "MCP Online" : health.isPending ? "Conectando..." : "MCP Offline"}
+              <span className="truncate">
+                {isMcpOnline ? "MCP Online" : health.isPending ? "Conectando..." : "MCP Offline"}
+              </span>
             </Badge>
           </button>
         </div>

@@ -127,6 +127,10 @@ export interface CortexChatProposal {
   summary: string
   body: string
   status?: string
+  /** URL de origem da captura — vai para o frontmatter (ADR-075 D-4). */
+  source?: string
+  /** Instante da captura (ISO-8601). */
+  captured_at?: string
 }
 
 export interface CortexChatResponse {

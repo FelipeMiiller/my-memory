@@ -19,6 +19,7 @@ import type {
   VisualizeGraphResult,
 } from "./schemas"
 import {
+  batchWriteSchema,
   clustersSchema,
   codeNeighborsSchema,
   codeSearchSchema,
@@ -281,14 +282,57 @@ export function useCodeNeighbors(
   })
 }
 
+/**
+ * Aresta tipada de uma nota para outra.
+ *
+ * O destino é o **título** (ou caminho relativo) da nota de destino; o writer
+ * materializa a aresta como `[[rel:<relação>:<alvo>]]` no corpo e de forma
+ * idempotente — se o corpo já contém `[[alvo]]`, nada é duplicado
+ * (ADR-075 D-2).
+ */
+export interface NoteRelation {
+  target: string
+  relation?: string
+}
+
 export interface WriteNoteVariables {
   path: string
   title?: string
   content: string
   tags?: string[]
   noteType?: string
+  relations?: NoteRelation[]
   overwrite?: boolean
   repository?: string
+}
+
+/** Uma nota do lote de importação (ADR-076 D-6). */
+export interface BatchNoteVariables {
+  path: string
+  title?: string
+  content: string
+  tags?: string[]
+  noteType?: string
+  overwrite?: boolean
+  /** `md` (padrão) ou `canvas` (JSON Canvas 1.0). */
+  format?: "md" | "canvas"
+}
+
+/** Desfecho de uma nota do lote, no structuredContent do MCP. */
+export interface BatchWriteItem {
+  path: string
+  title: string
+  format: string
+  sha256?: string
+  canvas_root_node_id?: string
+  canvas_files?: string[]
+  indexed?: boolean
+}
+
+/** Resposta estruturada da escrita em lote. */
+export interface BatchWriteResult {
+  written: number
+  results: BatchWriteItem[]
 }
 
 /**
@@ -307,6 +351,16 @@ export function useWriteNote() {
           ? { tags: variables.tags }
           : {}),
         ...(variables.noteType ? { note_type: variables.noteType } : {}),
+        // Vínculo opcional a um documento existente (ADR-075 D-2). Sem
+        // `relations`, a nota é gravada avulsa — mesmo caminho de código.
+        ...(variables.relations && variables.relations.length > 0
+          ? {
+              relations: variables.relations.map((relation) => ({
+                target: relation.target,
+                relation: relation.relation ?? "links_to",
+              })),
+            }
+          : {}),
         overwrite: variables.overwrite ?? true,
         ...(variables.repository ? { repository: variables.repository } : {}),
       }, writeNoteSchema),
@@ -319,6 +373,44 @@ export function useWriteNote() {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.outline(vars.path),
       })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.graph })
+    },
+  })
+}
+
+/**
+ * Grava N notas em uma única chamada MCP (ADR-076 D-6).
+ *
+ * A importação em lote usa o modo `notes[]` de `memory_write_note`: o
+ * backend grava todas as notas em UMA transação pelo writer transacional
+ * e depois as indexa. Isso é o que torna a importação de centenas de
+ * arquivos impraticávelmente mais barata do que uma chamada por nota.
+ */
+export function useWriteNotesBatch() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (variables: {
+      notes: BatchNoteVariables[]
+      repository?: string
+    }) =>
+      callTool<BatchWriteResult>(
+        "memory_write_note",
+        {
+          notes: variables.notes.map((note) => ({
+            path: note.path,
+            ...(note.title ? { title: note.title } : {}),
+            content: note.content,
+            ...(note.tags && note.tags.length > 0 ? { tags: note.tags } : {}),
+            ...(note.noteType ? { note_type: note.noteType } : {}),
+            ...(note.format ? { format: note.format } : {}),
+            overwrite: note.overwrite ?? false,
+          })),
+          ...(variables.repository ? { repository: variables.repository } : {}),
+        },
+        batchWriteSchema
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["files"] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.graph })
     },
   })

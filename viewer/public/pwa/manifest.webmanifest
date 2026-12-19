@@ -1,0 +1,21 @@
+{
+  "name": "My-Memory | Cérebro",
+  "short_name": "My-Memory",
+  "description": "Editor Markdown, visualização do grafo e ingestão do Cérebro do My-Memory.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0D14",
+  "theme_color": "#0B0D14",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

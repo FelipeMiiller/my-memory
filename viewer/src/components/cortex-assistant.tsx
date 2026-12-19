@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { ProposalLinkField } from "@/components/proposal-link-field"
 import { callTool } from "@/lib/mcp-client"
 import {
   cortexChat,
@@ -55,6 +56,14 @@ interface ProposalData {
   tags: string[]
   summary: string
   body: string
+  /** URL de origem da captura — vai para o frontmatter (ADR-075 D-4). */
+  source?: string
+  /** Instante da captura (ISO-8601) — vai para o frontmatter. */
+  capturedAt?: string
+  /** Título do documento ao qual a anotação será vinculada (opcional). */
+  linkedDocument?: string
+  /** Status da indexação devolvido pela tool (`created`, `updated`, ...). */
+  indexStatus?: string
   saved?: boolean
   error?: string
 }
@@ -124,6 +133,19 @@ type ChromeApis = {
 
 const rawResultSchema = {
   safeParse: (data: unknown) => ({ success: true as const, data }),
+}
+
+/**
+ * Extrai o status da indexação do texto devolvido por `memory_write_note`.
+ *
+ * A tool responde em Markdown, com a linha
+ * `- **Status da Indexação:** \`created\` (duração: 1ms)`. O card de proposta
+ * mostra esse status para que o usuário veja que a anotação **entrou** no
+ * banco — e não apenas que um arquivo apareceu no disco (ADR-075 D-1).
+ */
+export function extractIndexStatus(toolText: string): string | undefined {
+  const match = /Status da Indexação:\*\*\s*`?([a-z_]+)`?/i.exec(toolText ?? "")
+  return match ? match[1] : undefined
 }
 
 const C_MODAL =
@@ -488,13 +510,26 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
   async function handleConfirmSaveMemory(msgId: string, proposal: ProposalData) {
     try {
       const title = proposal.path.split("/").pop()?.replace(/\.md$/, "") || "Nota Capturada"
-      const fullContent = [
+      // Frontmatter canônico (skill `my-memory-format` §1) + proveniência
+      // (ADR-075 D-4): a origem e o instante da captura são metadados, não
+      // conteúdo — o corpo fica limpo para a anotação em si.
+      const frontmatter: string[] = [
         "---",
         `title: "${title}"`,
         `category: ${proposal.category}`,
         `tags: [${proposal.tags.map((t) => t.replace(/^#/, "")).join(", ")}]`,
         `summary: "${proposal.summary.replace(/"/g, '\\"')}"`,
-        "---",
+      ]
+      if (proposal.source) {
+        frontmatter.push(`source: "${proposal.source.replace(/"/g, '\\"')}"`)
+      }
+      if (proposal.capturedAt) {
+        frontmatter.push(`captured_at: "${proposal.capturedAt}"`)
+      }
+      frontmatter.push("---")
+
+      const fullContent = [
+        ...frontmatter,
         "",
         `# ${title}`,
         "",
@@ -502,16 +537,25 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
         "",
       ].join("\n")
 
-      await writeNoteMutation.mutateAsync({
+      const result = await writeNoteMutation.mutateAsync({
         path: proposal.path,
         title,
         content: fullContent,
         tags: proposal.tags.map((t) => t.replace(/^#/, "")),
         noteType: proposal.category,
+        // Vínculo opcional a um documento existente (ADR-075 D-2). Sem
+        // vínculo, a anotação é gravada avulsa — e persiste igual.
+        ...(proposal.linkedDocument
+          ? { relations: [{ target: proposal.linkedDocument, relation: "links_to" }] }
+          : {}),
         overwrite: true,
         repository: "repo_central",
       })
-      updateProposal(msgId, { saved: true, error: undefined })
+      updateProposal(msgId, {
+        saved: true,
+        error: undefined,
+        indexStatus: extractIndexStatus(result.text),
+      })
     } catch (err) {
       updateProposal(msgId, {
         saved: false,
@@ -539,8 +583,10 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
         tags: ["#captura", "#cortex"],
         summary: attachedContext?.contextText.slice(0, 220) || text,
         body: attachedContext
-          ? `Fonte: [${attachedContext.title}](${attachedContext.url})\n\n${attachedContext.contextText.slice(0, 1500)}`
+          ? attachedContext.contextText.slice(0, 1500)
           : text,
+        source: attachedContext?.url,
+        capturedAt: new Date().toISOString(),
       },
     }
   }
@@ -626,6 +672,10 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
             tags: (chatRes.proposal.tags ?? []).map((t) => (t.startsWith("#") ? t : `#${t}`)),
             summary: chatRes.proposal.summary || "",
             body: chatRes.proposal.body || "",
+            // Proveniência: a URL da aba capturada vai para o frontmatter,
+            // e o corpo fica limpo para o conteúdo (ADR-075 D-4).
+            source: chatRes.proposal.source ?? attachedContext?.url,
+            capturedAt: chatRes.proposal.captured_at ?? new Date().toISOString(),
           },
         })
       }
@@ -1088,6 +1138,14 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
                           />
                         </div>
 
+                        {/* Vínculo opcional a um documento existente (ADR-075 D-2). */}
+                        <ProposalLinkField
+                          value={msg.proposalData.linkedDocument}
+                          onChange={(linkedDocument) =>
+                            updateProposal(msg.id, { linkedDocument })
+                          }
+                        />
+
                         <div>
                           <button
                             type="button"
@@ -1117,6 +1175,18 @@ export function CortexAssistant({ mode: _mode = "sidepanel" }: CortexAssistantPr
                         <div className="flex items-center gap-1.5 text-[10px] text-red-400 bg-red-500/10 border border-red-500/30 rounded p-1.5">
                           <AlertCircle className="h-3 w-3 shrink-0" />
                           <span>{msg.proposalData.error}</span>
+                        </div>
+                      )}
+
+                      {msg.proposalData.saved && msg.proposalData.indexStatus && (
+                        <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded p-1.5">
+                          <Check className="h-3 w-3 shrink-0" />
+                          <span>
+                            Indexada no banco: <code>{msg.proposalData.indexStatus}</code>
+                            {msg.proposalData.linkedDocument
+                              ? ` · vinculada a [[${msg.proposalData.linkedDocument}]]`
+                              : " · sem vínculo (anotação avulsa)"}
+                          </span>
                         </div>
                       )}
 
