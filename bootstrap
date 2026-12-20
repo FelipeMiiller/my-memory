@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+umask 077
+mkdir -p secrets; chmod 700 secrets
+gen(){ [ -f "secrets/$1" ] || { head -c 32 /dev/urandom | base64 | tr -d '\n' >"secrets/$1"; chmod 600 "secrets/$1"; }; }
+for f in postgres_password minio_root_password minio_app_password session_secret; do gen "$f"; done
+[ -f secrets/minio_root_user ] || printf memory-root >secrets/minio_root_user
+[ -f secrets/minio_app_user ] || printf memory-app >secrets/minio_app_user
+chmod 600 secrets/*
+if [ ! -f secrets/pwa_password_hash ]; then
+  printf 'PWA password: '; stty -echo 2>/dev/null || true; read -r pw; stty echo 2>/dev/null || true; printf '\n'
+  printf '%s' "$pw" | go run ./cmd/mem hash-password >secrets/pwa_password_hash
+  chmod 600 secrets/pwa_password_hash
+fi
+echo "bootstrap ok"

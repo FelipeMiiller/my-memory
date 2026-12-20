@@ -64,6 +64,21 @@ func main() {
 	defaultRepo := repo.DetectRepository(".")
 
 	switch os.Args[1] {
+	case "hash-password":
+		if err := runHashPassword(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "token":
+		if err := runToken(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "serve":
+		if err := runServe(); err != nil {
+			fmt.Fprintf(os.Stderr, "Erro: %v\n", err)
+			os.Exit(1)
+		}
 	case "init":
 		initCmd := flag.NewFlagSet("init", flag.ExitOnError)
 		repoSlug := initCmd.String("repo", defaultRepo, "Identificador/slug do repositório para o arquivo de configuração")

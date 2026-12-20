@@ -65,3 +65,6 @@ test-results/
 
 # Git worktrees locais (contêm repositórios git aninhados — nunca commitar)
 .worktrees/
+
+# Segredos do container Memory (bootstrap) — nunca commitar
+secrets/

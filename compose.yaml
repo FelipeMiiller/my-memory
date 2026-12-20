@@ -1,0 +1,64 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:${APP_PORT:-8080}:8080"]
+    environment:
+      APP_ADDR: ":8080"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://127.0.0.1:8080}"
+      DATABASE_URL: "postgres://memory@postgres:5432/memory?sslmode=disable"
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      MINIO_ENDPOINT: minio:9000
+      MINIO_BUCKET: memory
+      MINIO_ACCESS_KEY_FILE: /run/secrets/minio_app_user
+      MINIO_SECRET_KEY_FILE: /run/secrets/minio_app_password
+      PWA_PASSWORD_HASH_FILE: /run/secrets/pwa_password_hash
+      SESSION_SECRET_FILE: /run/secrets/session_secret
+      PROPOSALS_ENABLED: "false"
+    secrets: [postgres_password, minio_app_user, minio_app_password, pwa_password_hash, session_secret]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    networks: [frontend, backend]
+    healthcheck: {test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"], interval: 10s, timeout: 3s, retries: 6, start_period: 10s}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment: {POSTGRES_DB: memory, POSTGRES_USER: memory, POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password}
+    secrets: [postgres_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U memory -d memory"], interval: 5s, timeout: 3s, retries: 20}
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment: {MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user, MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password}
+    secrets: [minio_root_user, minio_root_password]
+    volumes: [miniodata:/data]
+    networks: [backend]
+    healthcheck: {test: ["CMD","curl","-f","http://localhost:9000/minio/health/ready"], interval: 5s, timeout: 3s, retries: 20}
+  minio-init:
+    image: minio/mc:latest
+    depends_on: {minio: {condition: service_healthy}}
+    environment: {MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user, MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password, MINIO_APP_USER_FILE: /run/secrets/minio_app_user, MINIO_APP_PASSWORD_FILE: /run/secrets/minio_app_password}
+    secrets: [minio_root_user, minio_root_password, minio_app_user, minio_app_password]
+    volumes: ["./scripts/minio-init.sh:/init.sh:ro"]
+    entrypoint: ["sh","/init.sh"]
+    networks: [backend]
+secrets:
+  postgres_password: {file: ./secrets/postgres_password}
+  minio_root_user: {file: ./secrets/minio_root_user}
+  minio_root_password: {file: ./secrets/minio_root_password}
+  minio_app_user: {file: ./secrets/minio_app_user}
+  minio_app_password: {file: ./secrets/minio_app_password}
+  pwa_password_hash: {file: ./secrets/pwa_password_hash}
+  session_secret: {file: ./secrets/session_secret}
+volumes: {pgdata: {}, miniodata: {}}
+networks:
+  frontend: {}
+  backend: {internal: true}

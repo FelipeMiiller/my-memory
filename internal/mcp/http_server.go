@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/FelipeMiiller/my-memory/internal/auth"
 	"github.com/FelipeMiiller/my-memory/internal/store"
 )
 
@@ -29,6 +30,7 @@ type HTTPServer struct {
 	defaultRepo string
 	repoLister  func(ctx context.Context) []RepositorySummary
 	static      *StaticHandler
+	authGuard   *auth.Guard
 
 	// boundAddr é o endereço efetivamente vinculado (host:port), publicado
 	// para que as tools devolvam a URL real do artefato servido (ADR-059 D-5).
@@ -108,6 +110,15 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", h.handleHealth)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("/readyz", h.handleHealth)
+	if guard, err := auth.FromEnv(); err == nil && guard != nil {
+		mux.HandleFunc("/api/auth/login", guard.LoginHandler)
+		mux.HandleFunc("/api/auth/logout", guard.LogoutHandler)
+		h.authGuard = guard
+	} else if err != nil {
+		logger.Printf("auth disabled: %v", err)
+	}
 	mux.HandleFunc("/sse", h.handleSSE)
 	mux.HandleFunc("/message", h.handleMessage)
 	mux.HandleFunc("/mcp", h.handleDirectRPC)
@@ -125,7 +136,7 @@ func NewHTTPServer(srv *Server, opts HTTPServerOptions) *HTTPServer {
 
 	h.httpServer = &http.Server{
 		Addr:         opts.Addr,
-		Handler:      h.withCORS(h.route(mux)),
+		Handler:      h.withAuth(h.withCORS(h.route(mux))),
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 0, // Essencial para manter conexões SSE abertas sem timeout prematuro
 		IdleTimeout:  120 * time.Second,
@@ -156,7 +167,8 @@ func (h *HTTPServer) route(mux *http.ServeMux) http.Handler {
 // para preservar o comportamento anterior do mux.
 func isProtocolPath(urlPath string) bool {
 	switch strings.TrimSuffix(urlPath, "/") {
-	case "/health", "/sse", "/message", "/mcp",
+	case "/health", "/healthz", "/readyz", "/sse", "/message", "/mcp",
+		"/api/auth/login", "/api/auth/logout",
 		"/api/cortex/chat",
 		"/api/cortex/sessions",
 		"/api/cortex/tasks",
@@ -489,4 +501,11 @@ func (h *HTTPServer) Shutdown(ctx context.Context) error {
 	h.mu.Unlock()
 
 	return h.httpServer.Shutdown(ctx)
+}
+
+func (h *HTTPServer) withAuth(next http.Handler) http.Handler {
+	if h.authGuard == nil {
+		return next
+	}
+	return h.authGuard.Middleware(next)
 }

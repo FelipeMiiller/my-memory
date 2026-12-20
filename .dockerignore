@@ -1,0 +1,9 @@
+.git
+secrets/
+.env
+*.env
+**/node_modules
+viewer/dist
+viewer/dist-pwa
+.mymemory
+*.db
