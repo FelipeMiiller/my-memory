@@ -523,7 +523,8 @@ func openArchiveMember(archivePath, member, format string) (io.Reader, func(), e
 		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
-		if filepath.Base(hdr.Name) != member {
+		base := filepath.Base(hdr.Name)
+		if base != member && !(strings.HasSuffix(member, ".so") && strings.HasPrefix(base, member+".")) {
 			continue
 		}
 		return tr, func() { gz.Close(); f.Close() }, nil

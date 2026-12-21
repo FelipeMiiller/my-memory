@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -20,8 +21,8 @@ var files embed.FS
 
 // Open connects using DATABASE_URL + DATABASE_PASSWORD_FILE.
 func Open(ctx context.Context) (*sql.DB, error) {
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
 		return nil, nil
 	}
 	if f := os.Getenv("DATABASE_PASSWORD_FILE"); f != "" {
@@ -30,13 +31,13 @@ func Open(ctx context.Context) (*sql.DB, error) {
 			return nil, err
 		}
 		sep := "?"
-		if strings.Contains(url, "?") {
+		if strings.Contains(dsn, "?") {
 			sep = "&"
 		}
 		// lib/pq accepts password as query param; URL has no embedded password.
-		url += sep + "password=" + strings.TrimSpace(string(pw))
+		dsn += sep + "password=" + url.QueryEscape(strings.TrimSpace(string(pw)))
 	}
-	db, err := sql.Open("postgres", url)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
 	}

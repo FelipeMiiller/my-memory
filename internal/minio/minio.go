@@ -81,6 +81,35 @@ func (c *Client) do(ctx context.Context, method, key, query string, body []byte,
 
 func sha256Hex(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
+func canonicalQuery(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	vals, err := url.ParseQuery(raw)
+	if err != nil {
+		return raw
+	}
+	keys := make([]string, 0, len(vals))
+	for k := range vals {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		ek := sigv4Escape(k)
+		vs := vals[k]
+		sort.Strings(vs)
+		for _, v := range vs {
+			parts = append(parts, ek+"="+sigv4Escape(v))
+		}
+	}
+	return strings.Join(parts, "&")
+}
+
+func sigv4Escape(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
+}
+
 func hmacSHA(key []byte, data string) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(data))
@@ -106,7 +135,7 @@ func (c *Client) sign(req *http.Request, now time.Time, payloadHash string) {
 	}
 	signed := strings.Join(keys, ";")
 	canonURI := req.URL.EscapedPath()
-	canon := strings.Join([]string{req.Method, canonURI, req.URL.RawQuery,
+	canon := strings.Join([]string{req.Method, canonURI, canonicalQuery(req.URL.RawQuery),
 		canonHeaders.String(), signed, payloadHash}, "\n")
 	scope := now.Format("20060102") + "/" + c.region + "/s3/aws4_request"
 	toSign := "AWS4-HMAC-SHA256\n" + now.Format("20060102T150405Z") + "\n" + scope + "\n" + sha256Hex([]byte(canon))

@@ -34,7 +34,7 @@ services:
     networks: [backend]
     healthcheck: {test: ["CMD-SHELL","pg_isready -U memory -d memory"], interval: 5s, timeout: 3s, retries: 20}
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment: {MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user, MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password}
@@ -43,7 +43,7 @@ services:
     networks: [backend]
     healthcheck: {test: ["CMD","curl","-f","http://localhost:9000/minio/health/ready"], interval: 5s, timeout: 3s, retries: 20}
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z
     depends_on: {minio: {condition: service_healthy}}
     environment: {MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user, MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password, MINIO_APP_USER_FILE: /run/secrets/minio_app_user, MINIO_APP_PASSWORD_FILE: /run/secrets/minio_app_password}
     secrets: [minio_root_user, minio_root_password, minio_app_user, minio_app_password]
